@@ -3,6 +3,7 @@
  *   npm test        (node --test tests/*.test.js)
  */
 
+import './isolate.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

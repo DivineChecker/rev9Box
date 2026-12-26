@@ -2,6 +2,7 @@
  * Offline tests for the v1.14 platform layer: batch, library, downloads,
  * OpenAPI, history store. No network — resolve is stubbed where needed.
  */
+import './isolate.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
