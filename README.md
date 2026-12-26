@@ -538,8 +538,8 @@ npm test
 ```
 
 ```text
-ℹ tests 26
-ℹ pass 26
+ℹ tests 64
+ℹ pass 64
 ℹ fail 0
 ```
 
@@ -547,8 +547,11 @@ Offline, no network. Covers link parsing for every domain and query form, size /
 duration formatting, the HMAC-SHA1 sign vector taken from the live bundle, SSR state
 and jsToken parsing, file normalisation, folder walking (non-recursive and recursive),
 the `shorturl` raw/prefixed fallback, the whole JSON assembly with the network layer
-stubbed, stream-token round-trips, and the router (`/api`, `/api/health`, 404, CORS
-preflight).
+stubbed, stream-token round-trips, the router (`/api`, `/api/health`, 404, CORS
+preflight), plus the v1.14 platform layer: batch parsing and per-item failure
+isolation, the library store and its API, the download queue's state machine
+(cancel/resume/remove), `safeName` traversal stripping, the JSON store, and the
+OpenAPI document.
 
 ---
 
