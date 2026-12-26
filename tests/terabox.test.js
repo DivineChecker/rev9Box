@@ -486,13 +486,13 @@ test('/api/fetch rejects non-TeraBox hosts and raw IPs before any fetch', async 
 
 test('/api/fetch wraps an allowed TeraBox link in a signed proxy token', async () => {
   const res = await route({
-    method: 'POST', path: '/api/fetch', origin: 'https://teravortex.example',
+    method: 'POST', path: '/api/fetch', origin: 'https://rev9box.example',
     body: JSON.stringify({ url: 'https://d.terabox.com/file/aQmPzY1?fid=123', filename: 'movie.mkv' }),
   });
   assert.equal(res.status, 200);
   const data = JSON.parse(res.body);
   assert.equal(data.success, true);
-  assert.match(data.download, /^https:\/\/teravortex\.example\/api\/download\?t=/);
+  assert.match(data.download, /^https:\/\/rev9box\.example\/api\/download\?t=/);
   const token = decodeURIComponent(data.download.split('t=')[1]);
   const back = decodeToken(token);
   assert.equal(back.dl, 'https://d.terabox.com/file/aQmPzY1?fid=123');
@@ -526,7 +526,7 @@ test('GET /api returns the endpoint index', async () => {
   const res = await route({ method: 'GET', path: '/api', query: {}, origin: 'http://localhost:3000' });
   assert.equal(res.status, 200);
   const data = JSON.parse(res.body);
-  assert.equal(data.name, 'TeraVortex API');
+  assert.equal(data.name, 'rev9Box API');
   assert.ok(data.endpoints.some((e) => e.path === '/api/resolve'));
   assert.ok(data.quality.includes(480));
   assert.equal(data.disclaimer, undefined);

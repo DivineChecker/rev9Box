@@ -1,4 +1,4 @@
-/* TeraVortex front end — plain DOM, no framework.
+/* rev9Box front end — plain DOM, no framework.
  *
  * Views: resolve (#resolve), batch (#batch), library (#library),
  *        downloads (#downloads), api (#api).
@@ -46,7 +46,7 @@ function clampSeek(t, res = lastResult) {
 /* The visitor's own ndus cookie stays in this browser only. It is sent to
  * our API in a POST body (never a URL, never a log) and reused on every
  * resolve, playlist and download, so one paste survives reloads. */
-const NDUS_KEY = 'teravortex-ndus';
+const NDUS_KEY = 'rev9box-ndus';
 
 function savedCookie() {
   try { return localStorage.getItem(NDUS_KEY) || ''; } catch { return ''; }
@@ -493,7 +493,7 @@ function renderResult(res) {
     $('#stage-thumb')?.classList.add('hidden');
     $('#stage-overlay')?.classList.add('hidden');
     $('#player-wrap')?.classList.remove('hidden');
-    const key = `teravortex-pos:${res.file?.name || res.query?.surl || 'video'}`;
+    const key = `rev9box-pos:${res.file?.name || res.query?.surl || 'video'}`;
     let saved = 0;
     try { saved = Number(localStorage.getItem(key) || 0); } catch { saved = 0; }
     const win = playableWindow(res);
@@ -542,7 +542,7 @@ function wirePlayerControls(res) {
       video.currentTime = clampSeek(video.currentTime + delta, res);
     });
   });
-  const key = `teravortex-pos:${res.file?.name || res.query?.surl || 'video'}`;
+  const key = `rev9box-pos:${res.file?.name || res.query?.surl || 'video'}`;
 
   $('#player-enhance')?.addEventListener('change', (e) => {
     video.style.filter = e.target.checked ? 'contrast(1.08) saturate(1.15) brightness(1.02)' : '';
@@ -1218,7 +1218,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#theme-toggle')?.addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'night' : 'light';
     document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('teravortex-theme', next); } catch { /* ignore */ }
+    try { localStorage.setItem('rev9box-theme', next); } catch { /* ignore */ }
     toast(next === 'light' ? 'Light mode on' : 'Dark mode on');
   });
 

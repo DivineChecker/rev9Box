@@ -1,7 +1,7 @@
-# TeraVortex
+# rev9Box
 
 <p align="center">
-  <img src="public/favicon.svg" width="72" height="72" alt="TeraVortex" />
+  <img src="public/favicon.svg" width="72" height="72" alt="rev9Box" />
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XKaiiddo/TeraVortex/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/XKaiiddo/TeraVortex?style=flat-square" /></a>
+  <a href="https://github.com/XKaiiddo/TeraVortex/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/XKaiiddo/rev9Box?style=flat-square" /></a>
   <a href="https://github.com/XKaiiddo/TeraVortex/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
   <img alt="node" src="https://img.shields.io/badge/node-%3E%3D18.17-339933?style=flat-square" />
   <img alt="deps" src="https://img.shields.io/badge/runtime%20deps-0-success?style=flat-square" />
@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Live:</b> <a href="https://teravortex.vercel.app">teravortex.vercel.app</a> ·
+  🌐 <b>Live:</b> <a href="http://185.249.196.31:3000">185.249.196.31:3000</a> ·
   ⭐ <a href="https://github.com/XKaiiddo/TeraVortex">Star on GitHub</a> ·
   ✈️ <a href="https://xkaiiddo.t.me">Telegram</a>
 </p>
@@ -37,7 +37,7 @@
 
 ## ⚠️ Read this first — disclaimer
 
-> **TeraVortex is built for education, research and interoperability testing.**
+> **rev9Box is built for education, research and interoperability testing.**
 >
 > It exists to study how a public file-sharing front end signs and serves its own
 > streams, and to demonstrate a clean API design around that surface. **Use it only
@@ -49,7 +49,7 @@
 > - scrape or hammer a provider's infrastructure.
 >
 > There is **no warranty** of any kind. You are responsible for what you resolve,
-> stream or download. TeraVortex is **not affiliated with, endorsed by, or connected
+> stream or download. rev9Box is **not affiliated with, endorsed by, or connected
 > to** TeraBox, Flextech, or any mirror domain. All trademarks belong to their
 > owners. If you are a rights holder and want a feature removed, open an issue.
 
@@ -83,14 +83,14 @@ app has no runtime dependencies.
 
 ```bash
 git clone https://github.com/XKaiiddo/TeraVortex.git
-cd TeraVortex
+cd rev9Box
 npm start
 ```
 
 You get:
 
 ```
-  TeraVortex is live
+  rev9Box is live
   local    -> http://localhost:3000
   api      -> http://localhost:3000/api
   docs     -> http://localhost:3000/#api
@@ -107,8 +107,8 @@ PORT=8080 npm start
 ### Docker
 
 ```bash
-docker build -t teravortex .
-docker run -p 3000:3000 teravortex
+docker build -t rev9box .
+docker run -p 3000:3000 rev9box
 ```
 
 ### First API call
@@ -146,7 +146,7 @@ XXXXXXXXXXXXXX          # bare token, with or without the leading 1
 | folder shares (multi-file) | ✅ lists the whole folder |
 | deleted / expired share | `404` + `errno 460030` |
 
-> The `/s/` token normally carries a leading `1`; TeraVortex tries **both** forms and
+> The `/s/` token normally carries a leading `1`; rev9Box tries **both** forms and
 > keeps whichever the backend accepts. That single check is what turns a
 > `460030 "dragdrop"` into a working resolver.
 >
@@ -182,7 +182,7 @@ browser, a different IP, or a later minute and the backend can answer:
 { "errno": 400141, "errmsg": "need verify" }
 ```
 
-TeraVortex fixes this by **never handing out a raw streaming URL**. It mints its own
+rev9Box fixes this by **never handing out a raw streaming URL**. It mints its own
 token and serves:
 
 - `GET /api/playlist.m3u8?t=<token>` — resolves a fresh signed URL, fetches the
@@ -449,7 +449,7 @@ preview, and the cookie box in the UI still works per visitor.
 ## 🗂 Project structure
 
 ```text
-TeraVortex/
+rev9Box/
 ├── public/                    # DaisyUI + Lexend + Lucide app shell
 │   ├── index.html             # five views: resolve, batch, library, downloads, api
 │   ├── app.js                 # resolver UI, HLS player, views, toasts
@@ -509,8 +509,8 @@ and `/api/*` is rewritten to the function.
 Use the included `Dockerfile`:
 
 ```bash
-docker build -t teravortex .
-docker run -d -p 3000:3000 --name teravortex teravortex
+docker build -t rev9box .
+docker run -d -p 3000:3000 --name rev9box rev9box
 ```
 
 The server reads `PORT` from the environment (Render, Railway and Fly inject it) and
@@ -524,7 +524,7 @@ binds `0.0.0.0`.
 | `HOST` | `0.0.0.0` | bind address |
 | `HTTPS_PROXY` / `HTTP_PROXY` | — | route upstream traffic through a proxy |
 | `NDUS` | — | one signed-in TeraBox session for the whole host: full playlist, 720p+, real `dlink` (value, `ndus=…`, or a whole Cookie header) |
-| `DATA_DIR` | `./data` | history + download queue storage (`/tmp/teravortex` on serverless) |
+| `DATA_DIR` | `./data` | history + download queue storage (`/tmp/rev9box` on serverless) |
 | `DOWNLOAD_DIR` | `$DATA_DIR/downloads` | where queued downloads are written |
 | `DOWNLOAD_CONCURRENCY` | `2` | parallel jobs in the download queue |
 | `BATCH_CONCURRENCY` | `3` | parallel resolves inside `/api/batch` |

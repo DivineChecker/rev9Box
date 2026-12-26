@@ -4,7 +4,7 @@
   // Light/dark: saved choice wins, else OS preference, else night.
   (function () {
     try {
-      var saved = localStorage.getItem('teravortex-theme');
+      var saved = localStorage.getItem('rev9box-theme');
       var theme = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'night');
       document.documentElement.setAttribute('data-theme', theme);
     } catch (e) { /* private mode: keep night */ }
@@ -13,24 +13,24 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TeraVortex — TeraBox resolver, player, downloader & API</title>
-  <meta name="description" content="TeraVortex — free TeraBox link resolver, online video player, batch resolver, download queue and fast downloader. Paste any TeraBox, Terasharefile, Nephobox or 1024Tera share link to stream, browse folders and download. Works in India, files and folders, every mirror domain, with a free API." />
-  <meta name="keywords" content="terabox downloader, terabox link resolver, terabox video player, terabox direct download, terasharefile downloader, nephobox downloader, 1024tera downloader, terabox india, terabox stream online, hls proxy, m3u8 player, file explorer, terabox api, free terabox downloader, teravortex" />
+  <title>rev9Box — TeraBox resolver, player, downloader & API</title>
+  <meta name="description" content="rev9Box — free TeraBox link resolver, online video player, batch resolver, download queue and fast downloader. Paste any TeraBox, Terasharefile, Nephobox or 1024Tera share link to stream, browse folders and download. Works in India, files and folders, every mirror domain, with a free API." />
+  <meta name="keywords" content="terabox downloader, terabox link resolver, terabox video player, terabox direct download, terasharefile downloader, nephobox downloader, 1024tera downloader, terabox india, terabox stream online, hls proxy, m3u8 player, file explorer, terabox api, free terabox downloader, rev9box" />
   <meta name="author" content="Kaiiddo" />
   <meta name="robots" content="index, follow" />
-  <link rel="canonical" href="https://teravortex.vercel.app/" />
+  <link rel="canonical" href="http://185.249.196.31:3000/" />
   <meta name="theme-color" content="#0f172a" />
-  <meta property="og:title" content="TeraVortex — TeraBox Resolver, Player & Downloader" />
+  <meta property="og:title" content="rev9Box — TeraBox Resolver, Player & Downloader" />
   <meta property="og:description" content="Paste a TeraBox share link. Stream it, browse files and folders, download fast. Batch resolve, library and API included." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://teravortex.vercel.app/" />
-  <meta property="og:site_name" content="TeraVortex" />
-  <meta property="og:image" content="https://teravortex.vercel.app/favicon.svg" />
+  <meta property="og:url" content="http://185.249.196.31:3000/" />
+  <meta property="og:site_name" content="rev9Box" />
+  <meta property="og:image" content="http://185.249.196.31:3000/favicon.svg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="TeraVortex — TeraBox Resolver, Player & Downloader" />
+  <meta name="twitter:title" content="rev9Box — TeraBox Resolver, Player & Downloader" />
   <meta name="twitter:description" content="Free TeraBox link resolver with Video.js video player, file explorer, batch resolver and fast proxy download." />
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"WebApplication","name":"TeraVortex","url":"https://teravortex.vercel.app/","applicationCategory":"MultimediaApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Kaiiddo"},"description":"Free TeraBox share link resolver, HLS video player and fast downloader for files and folders across every mirror domain."}
+  {"@context":"https://schema.org","@type":"WebApplication","name":"rev9Box","url":"http://185.249.196.31:3000/","applicationCategory":"MultimediaApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Kaiiddo"},"description":"Free TeraBox share link resolver, HLS video player and fast downloader for files and folders across every mirror domain."}
   </script>
 
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -77,7 +77,7 @@
           <span class="grid size-8 place-items-center rounded-lg bg-primary text-primary-content shadow-sm">
             <i data-lucide="orbit" class="size-5"></i>
           </span>
-          <span class="hidden sm:inline">TeraVortex</span>
+          <span class="hidden sm:inline">rev9Box</span>
         </a>
         <span id="session-pill" class="badge badge-ghost badge-sm hidden items-center gap-1 sm:inline-flex" title="Host TeraBox session">
           <i data-lucide="shield" class="size-3"></i><span id="session-pill-text">anonymous</span>
@@ -131,7 +131,7 @@
             <span class="text-primary drop-shadow-sm">Stream and download out.</span>
           </h1>
           <p class="mx-auto mt-4 max-w-2xl text-sm text-base-content/70 sm:text-base">
-            Paste a share link. TeraVortex resolves the author, file name, size, duration,
+            Paste a share link. rev9Box resolves the author, file name, size, duration,
             thumbnails, a playable HLS stream and a direct download URL. Files and folders,
             every known domain.
           </p>
@@ -396,7 +396,7 @@
         <a class="btn btn-ghost btn-xs gap-1" href="https://xkaiiddo.t.me" target="_blank" rel="noreferrer"><i data-lucide="send" class="size-3"></i> Telegram</a>
       </div>
       <p class="max-w-2xl text-[11px] leading-4 text-base-content/40">
-        TeraVortex is for education, research and interoperability testing. Use it only on shares you own or that were
+        rev9Box is for education, research and interoperability testing. Use it only on shares you own or that were
         shared publicly. Not affiliated with TeraBox, Flextech, or any mirror domain.
       </p>
     </div>

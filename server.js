@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * TeraVortex local server.
+ * rev9Box local server.
  *   npm start          -> http://localhost:3000
  *   PORT=8080 npm start
  *
@@ -87,7 +87,7 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   const shown = HOST === '0.0.0.0' ? 'localhost' : HOST;
   console.log('');
-  console.log('  TeraVortex is live');
+  console.log('  rev9Box is live');
   console.log(`  local    -> http://${shown}:${PORT}`);
   console.log(`  api      -> http://${shown}:${PORT}/api`);
   console.log(`  docs     -> http://${shown}:${PORT}/#api`);
