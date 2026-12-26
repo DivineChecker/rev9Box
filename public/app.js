@@ -986,6 +986,7 @@ function jobCard(j) {
           <p class="mt-0.5 text-xs text-base-content/50">
             ${esc(fmtBytes(p.bytes || 0))}${p.total ? ` / ${esc(fmtBytes(p.total))}` : ''}
             ${p.segments_total ? ` · ${esc(p.segments)}/${esc(p.segments_total)} segments` : ''}
+            ${j.container === 'mpegts' ? ' · MPEG-TS stream' : ''}
           </p>
         </div>
         <span class="badge badge-sm gap-1 ${JOB_TONE[j.status] || 'badge-ghost'}">
