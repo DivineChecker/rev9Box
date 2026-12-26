@@ -64,8 +64,12 @@
 | 📁 | **Files *and* folders** — single files read from the page state; folder shares (including a folder that holds exactly one file) walk `/share/list`, optionally recursive |
 | 🎬 | **Working HLS stream** — re-signed and rewritten server-side, so it never dies with `400141` |
 | ⬇️ | **Download endpoint** — streams media to the browser with `Content-Disposition: attachment` |
+| 📥 | **Server download queue** — resumable job queue that writes to disk and serves the file back |
+| 🧺 | **Batch resolve** — up to 50 links in one request, per-link results, bounded concurrency |
+| 📚 | **Library** — every resolve kept as a compact, searchable record |
+| 🧾 | **OpenAPI 3.1** — `/api/openapi.json` plus a built-in API console |
 | 🔑 | **Signed-in unlock** — pass an `ndus` cookie for the real `dlink` and 720p/1080p/4K |
-| 🧪 | **32 offline tests**, zero network |
+| 🧪 | **64 offline tests**, zero network |
 | 📦 | **Zero runtime dependencies** — plain Node, `fetch` + `node:crypto` |
 | 🎨 | **DaisyUI + Lexend + Lucide** landing page with live player and API docs |
 | ☁️ | **Deploy anywhere** — local, Docker, Vercel, Netlify, Render, Fly, Railway |
@@ -205,9 +209,53 @@ Base URL: `http://localhost:3000` locally, or your deployment origin.
 | `GET` | `/api/segment?u=…` | one media segment (bytes) |
 | `GET` | `/api/thumbnail?u=…` | poster image proxy (allowlisted hosts) |
 | `GET` | `/api/download?t=…` | attachment stream |
+| `POST` | `/api/fetch` | wrap a link you copied into a signed proxy |
 | `GET` | `/api/formats` | quality map + anonymous limits |
+| `POST` | `/api/batch` | resolve up to 50 links in one request |
+| `GET` | `/api/library` | resolved-link history (search, paginate) |
+| `GET`/`POST` | `/api/downloads` | background download queue (local/server only) |
+| `GET` | `/api/openapi.json` | OpenAPI 3.1 document |
 
 CORS is same-origin by default (`CORS_ORIGIN` to allow others), and `OPTIONS` is answered.
+
+### `POST /api/batch` — many links at once
+
+```bash
+curl -s http://localhost:3000/api/batch \
+  -H 'content-type: application/json' \
+  -d '{"urls":["https://terabox.com/s/XXXX","https://terasharefile.com/s/YYYY"],"quality":480}' | jq .ok
+```
+
+Returns `{ success, count, ok, failed, results: [...] }` — one entry per input, in order.
+A dead link is `{ success:false, error }` in its own slot and never fails the batch.
+Links are resolved 3 at a time (`BATCH_CONCURRENCY`).
+
+### `GET /api/library` — history
+
+Every successful resolve is recorded as a compact summary (no cookie, no stream
+token) keyed by `surl`. `?q=` searches name/author/surl, `?limit=` (default 30) and
+`?page=` paginate. `GET/DELETE /api/library/:surl` reads or forgets one record,
+`DELETE /api/library` clears everything. Stored in `data/history.json` (or `DATA_DIR`).
+
+### `/api/downloads` — server-side queue
+
+A disk-backed, resumable download queue — only meaningful on a long-lived server
+(not Vercel/Netlify, which answer `501` honestly).
+
+| Call | Does |
+|---|---|
+| `POST /api/downloads` `{ url, fs_id?, name?, quality? }` | queue a download (`201`) |
+| `GET /api/downloads` | list jobs + active count |
+| `GET /api/downloads/:id` | one job |
+| `POST /api/downloads/:id/cancel` | cancel |
+| `POST /api/downloads/:id/resume` | resume from the `.part` file |
+| `GET /api/downloads/:id/file` | serve the finished file |
+| `DELETE /api/downloads/:id` | remove job + files |
+
+With a signed-in cookie the queue streams the original `dlink` with `Range`;
+without one it assembles HLS segments, skipping ones already on disk. Cookies are
+sealed with AES-256-GCM before they touch `state.json`. Files live under
+`data/downloads/<id>/` (`DOWNLOAD_DIR` to change), 2 at a time (`DOWNLOAD_CONCURRENCY`).
 
 ### `POST /api/resolve`
 
@@ -402,19 +450,24 @@ preview, and the cookie box in the UI still works per visitor.
 
 ```text
 TeraVortex/
-├── public/                    # DaisyUI + Lexend + Lucide landing page
-│   ├── index.html             # hero, player, API docs
-│   ├── app.js                 # resolver UI, HLS player, tabs, toasts
+├── public/                    # DaisyUI + Lexend + Lucide app shell
+│   ├── index.html             # five views: resolve, batch, library, downloads, api
+│   ├── app.js                 # resolver UI, HLS player, views, toasts
 │   └── favicon.svg
 ├── lib/
 │   ├── terabox.js             # core resolver (link parsing, SSR, HMAC, streams)
 │   ├── app.js                 # platform-neutral router + stream proxy
-│   └── adapters.js            # node / Vercel / Netlify translation layer
+│   ├── adapters.js            # node / Vercel / Netlify translation layer
+│   ├── batch.js               # /api/batch parsing + bounded-concurrency runner
+│   ├── history.js             # resolve library (compact records, no cookies)
+│   ├── downloads.js           # resumable download queue (disk-backed)
+│   ├── store.js               # tiny atomic JSON store
+│   └── openapi.js             # OpenAPI 3.1 document
 ├── api/
 │   ├── index.js               # Vercel: /api
 │   └── [...path].js           # Vercel: /api/*
 ├── netlify/functions/api.mjs  # Netlify Functions v2 handler
-├── tests/terabox.test.js      # 32 offline tests (node --test)
+├── tests/                     # offline tests (node --test)
 ├── server.js                  # local zero-dependency server
 ├── vercel.json · netlify.toml · Dockerfile
 └── README.md
@@ -471,6 +524,10 @@ binds `0.0.0.0`.
 | `HOST` | `0.0.0.0` | bind address |
 | `HTTPS_PROXY` / `HTTP_PROXY` | — | route upstream traffic through a proxy |
 | `NDUS` | — | one signed-in TeraBox session for the whole host: full playlist, 720p+, real `dlink` (value, `ndus=…`, or a whole Cookie header) |
+| `DATA_DIR` | `./data` | history + download queue storage (`/tmp/teravortex` on serverless) |
+| `DOWNLOAD_DIR` | `$DATA_DIR/downloads` | where queued downloads are written |
+| `DOWNLOAD_CONCURRENCY` | `2` | parallel jobs in the download queue |
+| `BATCH_CONCURRENCY` | `3` | parallel resolves inside `/api/batch` |
 
 ---
 

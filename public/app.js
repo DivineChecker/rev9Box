@@ -1,6 +1,12 @@
-/* TeraVortex front end — plain DOM, no framework. */
+/* TeraVortex front end — plain DOM, no framework.
+ *
+ * Views: resolve (#resolve), batch (#batch), library (#library),
+ *        downloads (#downloads), api (#api).
+ * The player, explorer and quality logic from v1.13 are kept intact.
+ */
 
 const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const output = $('#output');
 const toasts = $('#toasts');
 
@@ -14,6 +20,7 @@ let autoCooldownUntil = 0;
 let stablePlayingSince = 0;
 
 const QUALITY_RUNGS = [360, 480, 720, 1080, 2160];
+
 function qualityOptions(res) {
   const fromApi = res?.stream?.quality_options;
   if (Array.isArray(fromApi) && fromApi.length) return fromApi.map(Number);
@@ -44,14 +51,12 @@ const NDUS_KEY = 'teravortex-ndus';
 function savedCookie() {
   try { return localStorage.getItem(NDUS_KEY) || ''; } catch { return ''; }
 }
-
 function rememberCookie(value) {
   try {
     if (value) localStorage.setItem(NDUS_KEY, value);
     else localStorage.removeItem(NDUS_KEY);
   } catch { /* private mode: session-only */ }
 }
-
 function cookieField() {
   return String($('#ndus')?.value || '').trim() || savedCookie();
 }
@@ -66,42 +71,6 @@ const esc = (v) =>
 function icons() {
   if (window.lucide) window.lucide.createIcons();
 }
-
-/* Light/dark toggle — DaisyUI data-theme, persisted. */
-function refreshCookieUi() {
-  const saved = savedCookie();
-  $('#ndus-saved')?.classList.toggle('hidden', !saved);
-  $('#ndus-forget')?.classList.toggle('hidden', !saved);
-  return saved;
-}
-function saveCookie() {
-  const value = $('#ndus')?.value.trim() || '';
-  if (value) rememberCookie(value);
-  refreshCookieUi();
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const ndusInput = $('#ndus');
-  if (ndusInput) {
-    const saved = refreshCookieUi();
-    if (saved && !ndusInput.value) ndusInput.value = saved;
-    ndusInput.addEventListener('change', saveCookie);
-    ndusInput.addEventListener('blur', saveCookie);
-  }
-  $('#ndus-forget')?.addEventListener('click', () => {
-    try { localStorage.removeItem(NDUS_KEY); } catch { /* ignore */ }
-    if (ndusInput) ndusInput.value = '';
-    refreshCookieUi();
-    toast('Saved cookie removed from this device', 'success');
-  });
-  $('#theme-toggle')?.addEventListener('click', () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'light'
-      ? 'night' : 'light';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('teravortex-theme', next); } catch { /* ignore */ }
-    toast(next === 'light' ? 'Light mode on' : 'Dark mode on');
-  });
-});
 
 function toast(message, kind = 'info') {
   const el = document.createElement('div');
@@ -126,7 +95,7 @@ function fmtBytes(n) {
   let v = x;
   let i = -1;
   do { v /= 1024; i += 1; } while (v >= 1024 && i < units.length - 1);
-  return `${v.toFixed(1)} ${units[i]}`;
+  return `${v.toFixed(2)} ${units[i]}`;
 }
 
 async function copy(text, label = 'Copied') {
@@ -138,19 +107,59 @@ async function copy(text, label = 'Copied') {
   }
 }
 
-/* ───────────────────────── render ───────────────────────── */
+function api(path, opts = {}) {
+  const init = { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } };
+  if (init.body && typeof init.body !== 'string') init.body = JSON.stringify(init.body);
+  return fetch(path, init).then(async (r) => {
+    let data = null;
+    try { data = await r.json(); } catch { data = null; }
+    return { status: r.status, ok: r.ok, data };
+  });
+}
+
+/* ───────────────────────── view router ───────────────────────── */
+
+const VIEWS = ['resolve', 'batch', 'library', 'downloads', 'api'];
+
+function showView(name, { scroll = false } = {}) {
+  const view = VIEWS.includes(name) ? name : 'resolve';
+  $$('.view').forEach((el) => el.classList.toggle('active', el.id === `view-${view}`));
+  $$('.nav-tab').forEach((el) => {
+    if (el.dataset.view === view) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (view === 'library') loadLibrary();
+  if (view === 'downloads') loadDownloads();
+}
+
+function routeFromHash() {
+  const hash = (location.hash || '#resolve').replace(/^#/, '');
+  const name = hash.split('?')[0];
+  showView(name);
+}
+
+/* ───────────────────────── theme + cookie UI ───────────────────────── */
+
+function refreshCookieUi() {
+  const saved = savedCookie();
+  $('#ndus-saved')?.classList.toggle('hidden', !saved);
+  $('#ndus-forget')?.classList.toggle('hidden', !saved);
+  return saved;
+}
+function saveCookie() {
+  const value = $('#ndus')?.value.trim() || '';
+  if (value) rememberCookie(value);
+  refreshCookieUi();
+}
+
+/* ───────────────────────── resolve ───────────────────────── */
 
 function errorHint(res) {
   const errno = Number(res.error?.errno);
-  if (errno === 460030) {
-    return 'This share looks deleted or expired (errno 460030). Check the link, or ask the sender for a fresh one.';
-  }
-  if (errno === -1 || res.status === 502) {
-    return 'Network failure reaching TeraBox mirrors — the share may still exist. Wait a minute and try again.';
-  }
-  if (errno === -2) {
-    return 'TeraBox throttled the request (no share data returned). Wait a minute and retry.';
-  }
+  if (errno === 460030) return 'This share looks deleted or expired (errno 460030). Check the link, or ask the sender for a fresh one.';
+  if (errno === -1 || res.status === 502) return 'Network failure reaching TeraBox mirrors — the share may still exist. Wait a minute and try again.';
+  if (errno === -2) return 'TeraBox throttled the request (no share data returned). Wait a minute and retry.';
   if (res.status === 429) return 'Too many requests — wait a minute and try again.';
   return 'Check the link, or confirm the share is still public.';
 }
@@ -163,7 +172,7 @@ function renderError(res, link) {
           <span class="grid size-10 place-items-center rounded-lg bg-error/15 text-error">
             <i data-lucide="circle-x" class="size-5"></i>
           </span>
-          <div>
+          <div class="min-w-0">
             <h2 class="card-title text-base">Could not resolve that link</h2>
             <p class="text-sm text-base-content/60 font-mono break-all">${esc(link)}</p>
           </div>
@@ -207,15 +216,14 @@ function fileType(x) {
   const ext = String(x.name || '').split('.').pop();
   return ext && ext !== x.name ? ext.toUpperCase() + ' file' : (x.category_name || 'File');
 }
-/* Build explorer entries for a directory from flat file paths. */
 function explorerEntries(files, dir) {
   const folders = new Map(); const here = [];
+  const depth = dir ? dir.split('/').filter(Boolean).length : 0;
   for (const x of files) {
     const parts = String(x.path || x.name || '').split('/').filter(Boolean);
     if (!parts.length) continue;
-    const rel = dir ? parts.slice(dir.split('/').filter(Boolean).length) : parts;
-    // only entries under current dir
-    if (dir && parts.slice(0, dir.split('/').filter(Boolean).length).join('/') !== dir.replace(/^\/|\/$/g, '')) continue;
+    if (dir && parts.slice(0, depth).join('/') !== dir.replace(/^\/|\/$/g, '')) continue;
+    const rel = parts.slice(depth);
     if (rel.length > 1) {
       const name = rel[0];
       if (!folders.has(name)) folders.set(name, { name, is_dir: true, path: (dir || '') + '/' + name, size: 0, count: 0 });
@@ -301,12 +309,11 @@ function wireDlinkPanel(res) {
     btn.classList.add('btn-disabled');
     if (status) status.textContent = 'Checking the link…';
     try {
-      const r = await fetch('/api/fetch', {
+      const r = await api('/api/fetch', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url, filename: res.file?.name, cookie: cookieField() || undefined }),
+        body: { url, filename: res.file?.name, cookie: cookieField() || undefined },
       });
-      const data = await r.json();
+      const data = r.data || {};
       if (!data.success) {
         const msg = data.error?.message || 'link rejected';
         if (status) status.textContent = msg;
@@ -324,6 +331,44 @@ function wireDlinkPanel(res) {
       toast(`proxy link failed: ${err.message}`, 'error');
     } finally {
       btn.classList.remove('btn-disabled');
+    }
+  });
+}
+
+/** Queue a server-side download for the resolved file. */
+function wireSaveToServer(res) {
+  const btn = $('#save-server');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const f = res.file || {};
+    if (!f.fs_id || !res.query?.surl) return;
+    btn.classList.add('btn-disabled');
+    btn.innerHTML = '<span class="loading loading-spinner loading-xs"></span> Queuing…';
+    try {
+      const r = await api('/api/downloads', {
+        method: 'POST',
+        body: {
+          url: res.query.canonical_url || res.query.input,
+          fs_id: f.fs_id,
+          name: f.name,
+          size: f.size,
+          quality: Number(res.stream?.quality_served) || 480,
+          cookie: cookieField() || undefined,
+        },
+      });
+      const data = r.data || {};
+      if (!data.success) {
+        toast(data.error?.message || 'could not queue download', 'error');
+        return;
+      }
+      toast('Queued on the server — see the Downloads tab', 'success');
+      refreshDownloadBadge();
+    } catch (err) {
+      toast(`queue failed: ${err.message}`, 'error');
+    } finally {
+      btn.classList.remove('btn-disabled');
+      btn.innerHTML = '<i data-lucide="download-cloud" class="size-4"></i> Save to server';
+      icons();
     }
   });
 }
@@ -357,10 +402,6 @@ function renderResult(res) {
                 <i data-lucide="play" class="size-7"></i>
               </button>
             </span>
-            <!-- Plain div wrapper: Tailwind "hidden" does not hide the
-                 <video-player> custom element (its own display wins), so
-                 the skin covered the thumbnail and swallowed the play tap
-                 before any source was set. A div hides reliably. -->
             <div id="player-wrap" class="absolute inset-0 hidden">
               <video-player class="block h-full w-full">
                 <video-neutral-skin style="display: block; width: 100%; aspect-ratio: 16 / 9; --media-controls-before-start: visible;">
@@ -425,6 +466,12 @@ function renderResult(res) {
             </button>
             ${proxy.download ? `<a href="${esc(proxy.download)}" class="btn btn-secondary btn-sm gap-2"><i data-lucide="download" class="size-4"></i> ${isPreview ? 'Download preview' : 'Download'}</a>` : ''}
             ${res.download_url ? `<a href="${esc(res.download_url)}" class="btn btn-accent btn-sm gap-2"><i data-lucide="zap" class="size-4"></i> Direct file</a>` : ''}
+            <button id="save-server" type="button" class="btn btn-outline btn-sm gap-2">
+              <i data-lucide="download-cloud" class="size-4"></i> Save to server
+            </button>
+            <button id="copy-share" type="button" class="btn btn-ghost btn-sm btn-square" title="Copy share link" aria-label="Copy share link">
+              <i data-lucide="copy" class="size-4"></i>
+            </button>
           </div>
           <p id="quality-note" class="text-xs text-base-content/50">Stream quality served: ${esc(stream.quality_served ?? '—')}p${isPreview ? ` — without sign-in TeraBox only serves a ~${esc(Math.round(stream.window_seconds || 30))}s preview. For the full video, add your own ndus cookie above and resolve again.` : ''}</p>
         </div>
@@ -439,6 +486,9 @@ function renderResult(res) {
 
   icons();
   wireDlinkPanel(res);
+  wireSaveToServer(res);
+  $('#copy-share')?.addEventListener('click', () => copy(res.query?.canonical_url || res.query?.input || '', 'Share link copied'));
+
   const startInline = () => {
     $('#stage-thumb')?.classList.add('hidden');
     $('#stage-overlay')?.classList.add('hidden');
@@ -473,7 +523,6 @@ function renderResult(res) {
   output.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-
 function syncQualityUi(served) {
   const sel = $('#player-quality');
   if (sel && served && qualityMode !== 'auto') sel.value = String(served);
@@ -506,7 +555,7 @@ function wirePlayerControls(res) {
     const sel = $('#player-speed');
     if (sel && Number(sel.value) !== video.playbackRate) sel.value = String(video.playbackRate);
   });
-  // One switch path for manual picks and Auto adaptation.
+
   async function switchQuality(want, { auto = false } = {}) {
     const link = (lastResult || res).query?.canonical_url;
     if (!link || !want || want === currentQuality) return false;
@@ -518,12 +567,11 @@ function wirePlayerControls(res) {
     if (sel) sel.disabled = true;
     toast(auto ? `Auto quality: switching to ${want}p…` : `Switching to ${want}p…`);
     try {
-      const r = await fetch('/api/resolve', {
+      const r = await api('/api/resolve', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: link, quality: want, dlink: false, cookie: cookieField() || undefined }),
+        body: { url: link, quality: want, dlink: false, cookie: cookieField() || undefined },
       });
-      const data = await r.json();
+      const data = r.data || {};
       if (data.success && data.proxy?.playlist) {
         const served = Number(data.stream?.quality_served) || want;
         lastResult = data;
@@ -618,7 +666,6 @@ function wirePlayerControls(res) {
   video.addEventListener('waiting', armStall);
   video.addEventListener('stalled', armStall);
   video.addEventListener('playing', () => { clearTimeout(stallTimer); stallRetries = 0; });
-
 }
 
 function play(url, { seekTo = 0, autoplay = true, resumeToast = false, onFail = null } = {}) {
@@ -631,8 +678,6 @@ function play(url, { seekTo = 0, autoplay = true, resumeToast = false, onFail = 
   const applySeek = () => {
     if (seeked) return;
     seeked = true;
-    // No resume target: still must start playback here — the immediate
-    // play() below runs before hls.js has attached and silently rejects.
     const t = clampSeek(target);
     if (t > 1) {
       video.currentTime = t;
@@ -646,7 +691,6 @@ function play(url, { seekTo = 0, autoplay = true, resumeToast = false, onFail = 
     }
     if (autoplay) video.play().catch(() => {});
   };
-  // Always wait for the NEW source's metadata before seeking.
   video.addEventListener('loadedmetadata', applySeek, { once: true });
   video.addEventListener('canplay', applySeek, { once: true });
   video.addEventListener('error', () => {
@@ -654,15 +698,12 @@ function play(url, { seekTo = 0, autoplay = true, resumeToast = false, onFail = 
     else toast('Stream error — try again or pick a lower quality', 'error');
   }, { once: true });
 
-  // Video.js hlsjs-video media: structured source, our playlist has no
-  // .m3u8 extension so the type is explicit. Clear first so re-loading
-  // the same URL (fallback) really reloads.
   video.removeAttribute('src');
   video.source = { src: url, type: 'application/vnd.apple.mpegurl' };
   if (autoplay && !target) video.play().catch(() => {});
 }
 
-/* ───────────────────────── actions ───────────────────────── */
+/* ───────────────────────── resolve action ───────────────────────── */
 
 let busy = false;
 
@@ -680,18 +721,17 @@ async function resolve(link) {
   label.textContent = 'Resolving';
 
   try {
-    const res = await fetch('/api/resolve', {
+    const r = await api('/api/resolve', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
+      body: {
         url: link,
         quality: Number($('#quality').value),
         recursive: $('#recursive').checked,
         dlink: $('#want-dlink').checked,
         cookie: cookieField() || undefined,
-      }),
+      },
     });
-    const data = await res.json();
+    const data = r.data || {};
     if (!data.success) renderError(data, link);
     else {
       renderResult(data);
@@ -712,48 +752,484 @@ async function resolve(link) {
   }
 }
 
-$('#resolve-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  resolve($('#link').value.trim());
-});
+/* ───────────────────────── batch view ───────────────────────── */
 
-/** Report the host's own NDUS session honestly: configured is a claim,
- *  verified is proof. Unverified/preview sessions never say "full video". */
-async function showSessionState() {
+function batchCard(r) {
+  const f = r.file || {};
+  const s = r.share || {};
+  const thumb = r.proxy?.thumbnail || '';
+  if (!r.success) {
+    return `<div class="card border border-error/40 bg-base-100">
+      <div class="card-body flex-row items-start gap-3 p-4">
+        <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-error/15 text-error"><i data-lucide="circle-x" class="size-4"></i></span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-mono text-xs text-base-content/60" title="${esc(r.input)}">${esc(r.input)}</p>
+          <p class="mt-1 text-sm text-error">${esc(r.error?.message || 'resolve failed')}</p>
+        </div>
+        <span class="badge badge-error badge-outline badge-sm">${esc(r.status ?? '?')}</span>
+      </div>
+    </div>`;
+  }
+  const play = r.stream?.playlist_proxy || r.proxy?.playlist || '';
+  return `<div class="card card-hover border border-base-300 bg-base-100">
+    <div class="card-body flex-row items-start gap-3 p-4">
+      <div class="size-16 shrink-0 overflow-hidden rounded-lg bg-base-300">
+        ${thumb ? `<img src="${esc(thumb)}" alt="" class="h-full w-full object-cover" loading="lazy" onerror="this.remove()" />` : ''}
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-start gap-2">
+          <p class="min-w-0 flex-1 truncate font-semibold text-sm" title="${esc(f.name || r.input)}">${esc(f.name || r.input)}</p>
+          <span class="badge badge-success badge-sm shrink-0">ok</span>
+        </div>
+        <p class="mt-1 truncate text-xs text-base-content/60">${esc(s.author?.username || 'unknown')} · ${esc(f.size_human || '—')}${f.duration_hms ? ` · ${esc(f.duration_hms)}` : ''} · ${esc(s.files_total ?? (r.files || []).length)} files</p>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          ${play ? `<button type="button" class="btn btn-primary btn-xs gap-1" data-batch-play="${esc(play)}" data-batch-name="${esc(f.name || '')}"><i data-lucide="play" class="size-3"></i> Play</button>` : ''}
+          ${r.proxy?.download ? `<a href="${esc(r.proxy.download)}" class="btn btn-ghost btn-xs gap-1"><i data-lucide="download" class="size-3"></i> Download</a>` : ''}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function wireBatchPlay() {
+  $$('[data-batch-play]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      // Open the resolve view at our persistent player (built below).
+      openLitePlayer(btn.dataset.batchPlay, btn.dataset.batchName || 'video');
+    });
+  });
+}
+
+/** A minimal in-place player for batch results (the resolve view's player is
+ *  bound to a result payload, so batch gets its own dialog). */
+function openLitePlayer(url, name) {
+  let dlg = $('#lite-player');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'lite-player';
+    dlg.className = 'modal modal-bottom sm:modal-middle';
+    dlg.innerHTML = `<div class="modal-box w-[calc(100vw-1rem)] max-w-3xl p-0">
+        <div class="flex items-center justify-between gap-2 border-b border-base-300 px-4 py-2">
+          <span id="lite-title" class="truncate text-sm font-semibold"></span>
+          <form method="dialog"><button class="btn btn-ghost btn-sm btn-square" aria-label="Close"><i data-lucide="x" class="size-4"></i></button></form>
+        </div>
+        <video id="lite-video" class="aspect-video w-full bg-black" controls playsinline></video>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => { const v = $('#lite-video'); v.pause(); v.removeAttribute('src'); v.load(); });
+  }
+  $('#lite-title').textContent = name || 'Batch stream';
+  const v = $('#lite-video');
+  v.src = url;
+  v.play().catch(() => {});
+  dlg.showModal();
+  icons();
+}
+
+async function runBatch(event) {
+  event.preventDefault();
+  const urls = $('#batch-input').value.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  if (!urls.length) { toast('Paste at least one share link', 'warning'); return; }
+  if (urls.length > 50) { toast('Only the first 50 links will be resolved', 'warning'); }
+  const btn = $('#batch-run');
+  const label = $('#batch-run-label');
+  const status = $('#batch-status');
+  const results = $('#batch-results');
+  btn.classList.add('btn-disabled');
+  label.textContent = `Resolving ${Math.min(urls.length, 50)}…`;
+  if (status) status.textContent = `Working through ${Math.min(urls.length, 50)} links…`;
+  results.innerHTML = Array.from({ length: Math.min(urls.length, 50) }, (_, i) => `
+    <div class="card border border-base-300 bg-base-100"><div class="card-body flex-row items-center gap-3 p-4">
+      <span class="loading loading-spinner loading-sm text-primary"></span>
+      <span class="truncate font-mono text-xs text-base-content/60">${esc(urls[i])}</span>
+    </div></div>`).join('');
   try {
-    const res = await fetch('/api/health', { headers: { accept: 'application/json' } });
-    const health = await res.json();
-    const session = health?.session;
+    const r = await api('/api/batch', {
+      method: 'POST',
+      body: {
+        urls: urls.slice(0, 50),
+        quality: Number($('#batch-quality').value),
+        recursive: $('#batch-recursive').checked,
+        dlink: $('#batch-dlink').checked,
+        cookie: cookieField() || undefined,
+      },
+    });
+    const data = r.data || {};
+    if (!data.success) {
+      if (status) status.textContent = data.error?.message || 'batch failed';
+      toast(data.error?.message || 'batch failed', 'error');
+      results.innerHTML = '';
+      return;
+    }
+    if (status) status.textContent = `${data.ok ?? 0} resolved, ${data.failed ?? 0} failed — of ${data.count ?? 0}.`;
+    results.innerHTML = (data.results || []).map(batchCard).join('');
+    wireBatchPlay();
+    icons();
+    refreshLibraryBadge();
+  } catch (err) {
+    if (status) status.textContent = err.message;
+    toast(`batch failed: ${err.message}`, 'error');
+  } finally {
+    btn.classList.remove('btn-disabled');
+    label.textContent = 'Resolve all';
+  }
+}
+
+/* ───────────────────────── library view ───────────────────────── */
+
+let libraryPage = 1;
+let libraryQuery = '';
+
+async function loadLibrary() {
+  const grid = $('#library-grid');
+  if (!grid) return;
+  grid.innerHTML = Array.from({ length: 3 }, () => `
+    <div class="card border border-base-300 bg-base-100"><div class="card-body gap-3 p-4">
+      <div class="thumb-skel aspect-video w-full rounded-box"></div>
+      <div class="thumb-skel h-4 w-3/4 rounded"></div>
+      <div class="thumb-skel h-3 w-1/2 rounded"></div>
+    </div></div>`).join('');
+  try {
+    const r = await api(`/api/library?limit=24&page=${libraryPage}${libraryQuery ? `&q=${encodeURIComponent(libraryQuery)}` : ''}`);
+    const data = r.data || {};
+    const items = data.items || [];
+    const count = $('#library-count');
+    if (count) count.textContent = data.total ? `${data.total} record${data.total === 1 ? '' : 's'} · page ${data.page}/${data.pages}` : '';
+    refreshLibraryBadge(data.total || 0);
+    if (!items.length) {
+      grid.innerHTML = `<div class="col-span-full rounded-box border border-dashed border-base-300 p-10 text-center text-sm text-base-content/50">
+        ${libraryQuery ? 'No records match that search.' : 'Nothing here yet. Resolve a link and it shows up automatically.'}
+      </div>`;
+      return;
+    }
+    grid.innerHTML = items.map((it) => `
+      <div class="card card-hover overflow-hidden border border-base-300 bg-base-100">
+        <figure class="relative aspect-video w-full bg-base-300">
+          ${it.thumbnail ? `<img src="${esc(it.thumbnail)}" alt="" class="h-full w-full object-cover" loading="lazy" onerror="this.remove()" />` : ''}
+          <span class="absolute left-2 top-2 badge badge-sm badge-neutral badge-soft">${esc(it.category_name || 'file')}</span>
+          ${it.duration_hms ? `<span class="absolute bottom-2 right-2 badge badge-sm badge-neutral">${esc(it.duration_hms)}</span>` : ''}
+        </figure>
+        <div class="card-body gap-2 p-4">
+          <p class="line-clamp-2 min-h-[2.5rem] text-sm font-semibold" title="${esc(it.name || '')}">${esc(it.name || it.surl)}</p>
+          <p class="truncate text-xs text-base-content/60">${esc(it.author || 'unknown')} · ${esc(it.total_size_human || '—')} · ${esc(it.files_total ?? 0)} files</p>
+          <p class="text-[11px] text-base-content/40">${esc((it.resolved_at || '').replace('T', ' ').slice(0, 16))}</p>
+          <div class="card-actions mt-1 flex-wrap gap-1">
+            <button type="button" class="btn btn-primary btn-xs gap-1" data-lib-open="${esc(it.canonical_url || '')}"><i data-lucide="search" class="size-3"></i> Resolve again</button>
+            <button type="button" class="btn btn-ghost btn-xs btn-square" title="Copy share link" data-lib-copy="${esc(it.canonical_url || '')}"><i data-lucide="copy" class="size-3"></i></button>
+            <button type="button" class="btn btn-ghost btn-xs btn-square text-error" title="Forget" data-lib-del="${esc(it.surl)}"><i data-lucide="trash-2" class="size-3"></i></button>
+          </div>
+        </div>
+      </div>`).join('');
+    wireLibrary(items);
+    icons();
+  } catch (err) {
+    grid.innerHTML = `<div class="col-span-full alert alert-error">${esc(err.message)}</div>`;
+  }
+}
+
+function wireLibrary() {
+  $$('[data-lib-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const url = btn.dataset.libOpen;
+      if (!url) return;
+      $('#link').value = url;
+      showView('resolve', { scroll: true });
+      resolve(url);
+    });
+  });
+  $$('[data-lib-copy]').forEach((btn) => {
+    btn.addEventListener('click', () => copy(btn.dataset.libCopy, 'Share link copied'));
+  });
+  $$('[data-lib-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/api/library/${encodeURIComponent(btn.dataset.libDel)}`, { method: 'DELETE' });
+      loadLibrary();
+    });
+  });
+}
+
+async function refreshLibraryBadge(total = null) {
+  const badge = $('#library-badge');
+  if (!badge) return;
+  let n = total;
+  if (n === null) {
+    try {
+      const r = await api('/api/library?limit=1');
+      n = r.data?.total || 0;
+    } catch { return; }
+  }
+  if (n > 0) { badge.textContent = String(n > 99 ? '99+' : n); badge.classList.remove('hidden'); }
+  else badge.classList.add('hidden');
+}
+
+/* ───────────────────────── downloads view ───────────────────────── */
+
+const JOB_TONE = {
+  queued: 'badge-ghost', resolving: 'badge-info', downloading: 'badge-primary',
+  done: 'badge-success', error: 'badge-error', cancelled: 'badge-warning', paused: 'badge-warning',
+};
+const JOB_ICON = {
+  queued: 'clock', resolving: 'search', downloading: 'download-cloud',
+  done: 'check', error: 'circle-x', cancelled: 'ban', paused: 'pause',
+};
+
+function jobCard(j) {
+  const p = j.progress || {};
+  const pct = Number(p.pct) || (p.total ? Math.min(100, Math.round((p.bytes / p.total) * 1000) / 10) : 0);
+  const active = ['queued', 'resolving', 'downloading'].includes(j.status);
+  return `<div class="card border border-base-300 bg-base-100" data-job="${esc(j.id)}">
+    <div class="card-body gap-3 p-4">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-semibold" title="${esc(j.name)}">${esc(j.name)}</p>
+          <p class="mt-0.5 text-xs text-base-content/50">
+            ${esc(fmtBytes(p.bytes || 0))}${p.total ? ` / ${esc(fmtBytes(p.total))}` : ''}
+            ${p.segments_total ? ` · ${esc(p.segments)}/${esc(p.segments_total)} segments` : ''}
+          </p>
+        </div>
+        <span class="badge badge-sm gap-1 ${JOB_TONE[j.status] || 'badge-ghost'}">
+          <i data-lucide="${JOB_ICON[j.status] || 'circle'}" class="size-3"></i>${esc(j.status)}
+        </span>
+      </div>
+      ${j.status === 'downloading' || j.status === 'resolving' || (j.status === 'queued') ? `
+        <progress class="progress progress-primary w-full" value="${pct}" max="100"></progress>` : ''}
+      ${j.error ? `<p class="rounded-box bg-error/10 px-3 py-2 text-xs text-error">${esc(j.error)}</p>` : ''}
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${j.status === 'done' && j.file ? `<a href="${esc(j.file)}" class="btn btn-success btn-xs gap-1"><i data-lucide="download" class="size-3"></i> Download file</a>` : ''}
+        ${active ? `<button type="button" class="btn btn-ghost btn-xs gap-1" data-job-cancel="${esc(j.id)}"><i data-lucide="ban" class="size-3"></i> Cancel</button>` : ''}
+        ${['error', 'cancelled', 'paused'].includes(j.status) ? `<button type="button" class="btn btn-primary btn-xs gap-1" data-job-resume="${esc(j.id)}"><i data-lucide="rotate-cw" class="size-3"></i> Resume</button>` : ''}
+        ${!active ? `<button type="button" class="btn btn-ghost btn-xs btn-square text-error" title="Remove" data-job-del="${esc(j.id)}"><i data-lucide="trash-2" class="size-3"></i></button>` : ''}
+        <span class="ml-auto text-[11px] text-base-content/40">${esc((j.created_at || '').replace('T', ' ').slice(5, 16))}</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+async function loadDownloads() {
+  const list = $('#downloads-list');
+  if (!list) return;
+  try {
+    const r = await api('/api/downloads');
+    const data = r.data || {};
+    if (r.status === 501) {
+      $('#downloads-note')?.classList.remove('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    const jobs = data.jobs || [];
+    const count = $('#downloads-count');
+    if (count) count.textContent = `${jobs.length} job${jobs.length === 1 ? '' : 's'}${data.active ? ` · ${data.active} active` : ''}`;
+    refreshDownloadBadge(jobs);
+    list.innerHTML = jobs.length
+      ? jobs.map(jobCard).join('')
+      : `<div class="rounded-box border border-dashed border-base-300 p-10 text-center text-sm text-base-content/50">
+           No download jobs yet. Resolve a link and press <b>Save to server</b>.
+         </div>`;
+    wireDownloads();
+    icons();
+  } catch (err) {
+    list.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+  }
+}
+
+function wireDownloads() {
+  $$('[data-job-cancel]').forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/downloads/${b.dataset.jobCancel}/cancel`, { method: 'POST', body: {} });
+    loadDownloads();
+  }));
+  $$('[data-job-resume]').forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/downloads/${b.dataset.jobResume}/resume`, { method: 'POST', body: {} });
+    loadDownloads();
+  }));
+  $$('[data-job-del]').forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/downloads/${b.dataset.jobDel}`, { method: 'DELETE' });
+    loadDownloads();
+  }));
+}
+
+function refreshDownloadBadge(jobs = null) {
+  const badge = $('#downloads-badge');
+  if (!badge) return;
+  let active;
+  if (jobs) active = jobs.filter((j) => ['queued', 'resolving', 'downloading'].includes(j.status)).length;
+  else {
+    api('/api/downloads').then((r) => {
+      const list = (r.data?.jobs || []).filter((j) => ['queued', 'resolving', 'downloading'].includes(j.status));
+      if (list.length) { badge.textContent = String(list.length); badge.classList.remove('hidden'); }
+      else badge.classList.add('hidden');
+    }).catch(() => {});
+    return;
+  }
+  if (active > 0) { badge.textContent = String(active); badge.classList.remove('hidden'); }
+  else badge.classList.add('hidden');
+}
+
+/* ───────────────────────── API view ───────────────────────── */
+
+let apiEndpoints = [];
+
+async function loadApiEndpoints() {
+  const box = $('#api-endpoints');
+  if (!box) return;
+  try {
+    const r = await api('/api');
+    const endpoints = r.data?.endpoints || [];
+    apiEndpoints = endpoints;
+    box.innerHTML = endpoints.map((e) => `
+      <button type="button" class="btn btn-ghost h-auto w-full justify-start gap-2 rounded-lg px-2 py-2 text-left font-normal"
+              data-endpoint="${esc(e.path.split('?')[0])}" data-method="${esc(e.method)}">
+        <span class="badge badge-xs ${e.method === 'POST' ? 'badge-info' : e.method === 'DELETE' ? 'badge-error' : 'badge-success'} shrink-0 font-mono">${esc(e.method)}</span>
+        <span class="min-w-0 flex-1 truncate font-mono text-[11px]">${esc(e.path)}</span>
+      </button>`).join('');
+    $$('[data-endpoint]', box).forEach((b) => b.addEventListener('click', () => {
+      const path = b.dataset.endpoint;
+      $('#api-method').value = b.dataset.method;
+      $('#api-path').value = path;
+      if (path.startsWith('/api/batch')) {
+        $('#api-body').value = '{"urls":["https://terabox.com/s/XXXXXXXXXXXXXX"],"quality":480}';
+      } else if (path === '/api/resolve') {
+        $('#api-body').value = '{"url":"https://terabox.com/s/XXXXXXXXXXXXXX","quality":480}';
+      } else if (path === '/api/fetch') {
+        $('#api-body').value = '{"url":"https://d.terabox.com/file/…","filename":"movie.mkv"}';
+      } else if (path === '/api/downloads') {
+        $('#api-body').value = '{"url":"https://terabox.com/s/XXXXXXXXXXXXXX"}';
+      } else if (path === '/api/library' && b.dataset.method === 'DELETE') {
+        $('#api-body').value = '';
+      } else {
+        $('#api-body').value = '';
+      }
+    }));
+  } catch (err) {
+    box.innerHTML = `<p class="text-error">${esc(err.message)}</p>`;
+  }
+}
+
+async function sendApi() {
+  const method = $('#api-method').value;
+  let path = $('#api-path').value.trim() || '/api/health';
+  if (!path.startsWith('/')) path = '/' + path;
+  const body = $('#api-body').value.trim();
+  const out = $('#api-response');
+  const statusEl = $('#api-status');
+  const timeEl = $('#api-time');
+  out.textContent = 'Sending…';
+  const started = performance.now();
+  try {
+    const init = { method, headers: {} };
+    if (method === 'POST' || method === 'PATCH') {
+      init.headers['content-type'] = 'application/json';
+      init.body = body || '{}';
+    }
+    const r = await fetch(path, init);
+    const ms = Math.round(performance.now() - started);
+    const text = await r.text();
+    statusEl.textContent = `${r.status} ${r.statusText || ''}`.trim();
+    statusEl.className = `badge badge-sm ${r.ok ? 'badge-success' : 'badge-error'}`;
+    if (timeEl) timeEl.textContent = `${ms} ms · ${(text.length / 1024).toFixed(1)} KB`;
+    try {
+      out.textContent = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      out.textContent = text.slice(0, 200000);
+    }
+  } catch (err) {
+    statusEl.textContent = 'failed';
+    statusEl.className = 'badge badge-sm badge-error';
+    out.textContent = String(err.message || err);
+  }
+}
+
+/* ───────────────────────── init ───────────────────────── */
+
+function showSessionState() {
+  return api('/api/health').then(({ data }) => {
+    const session = data?.session;
+    const pill = $('#session-pill');
+    const pillText = $('#session-pill-text');
     if (!session?.configured) return;
+    if (pill && pillText) {
+      pill.classList.remove('hidden');
+      pillText.textContent = session.verified === true ? 'server session' : session.verified === false ? 'session rejected' : 'session set';
+      pill.className = `badge badge-sm hidden items-center gap-1 sm:inline-flex ${session.verified === true ? 'badge-success badge-soft' : 'badge-warning badge-soft'}`;
+    }
     const note = $('#session-note');
-    if (!note) return;
+    const text = $('#session-text');
+    if (!note || !text) return;
     note.classList.remove('hidden');
     note.classList.add('flex');
-
-    const badge = note.querySelector('.badge');
-    const text = $('#session-text');
-    if (session.verified === true) {
-      if (badge) { badge.className = 'badge badge-success badge-sm badge-soft'; badge.textContent = 'server session'; }
-      if (text) text.textContent = 'Full video + full download enabled — the ndus box is optional.';
-    } else if (session.verified === false) {
-      if (badge) { badge.className = 'badge badge-warning badge-sm badge-soft'; badge.textContent = 'session rejected'; }
-      if (text) text.textContent = `Host session was rejected (${session.detail || 'cookie expired'}) — paste your own ndus below for full video.`;
-    } else {
-      if (badge) { badge.className = 'badge badge-info badge-sm badge-soft'; badge.textContent = 'session unverified'; }
-      if (text) text.textContent = 'Host session configured, not checked yet — resolve once to verify.';
-    }
-  } catch { /* anonymous mode: the cookie guide below still applies */ }
+    text.textContent = session.verified === true
+      ? 'Host session verified — full video + full download enabled; the ndus box is optional.'
+      : session.verified === false
+        ? `Host session rejected (${session.detail || 'cookie expired'}) — paste your own ndus for full video.`
+        : 'Host session configured, not checked yet — resolve once to verify.';
+  }).catch(() => {});
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   icons();
-  const ndus = $('#ndus');
-  if (ndus && !ndus.value) ndus.value = savedCookie();
-  ndus?.addEventListener('change', () => rememberCookie(ndus.value.trim()));
-  showSessionState();
-  const modal = $('#support-modal');
-  if (modal && typeof modal.showModal === 'function' && !modal.open) {
-    try { modal.showModal(); } catch { /* already open */ }
+
+  // resolve form
+  $('#resolve-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    resolve($('#link').value.trim());
+  });
+
+  // batch form
+  $('#batch-form')?.addEventListener('submit', runBatch);
+
+  // library
+  let searchTimer = null;
+  $('#library-search')?.addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { libraryQuery = e.target.value.trim(); libraryPage = 1; loadLibrary(); }, 250);
+  });
+  $('#library-refresh')?.addEventListener('click', loadLibrary);
+  $('#library-clear')?.addEventListener('click', async () => {
+    await api('/api/library', { method: 'DELETE' });
+    loadLibrary();
+    toast('Library cleared');
+  });
+
+  // downloads
+  $('#downloads-refresh')?.addEventListener('click', loadDownloads);
+
+  // api console
+  $('#api-send')?.addEventListener('click', sendApi);
+  $('#api-path')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendApi(); });
+  $('#api-copy')?.addEventListener('click', () => copy($('#api-response').textContent || '', 'Response copied'));
+  loadApiEndpoints();
+
+  // cookie field
+  const ndusInput = $('#ndus');
+  if (ndusInput) {
+    const saved = refreshCookieUi();
+    if (saved && !ndusInput.value) ndusInput.value = saved;
+    ndusInput.addEventListener('change', saveCookie);
+    ndusInput.addEventListener('blur', saveCookie);
   }
+  $('#ndus-forget')?.addEventListener('click', () => {
+    try { localStorage.removeItem(NDUS_KEY); } catch { /* ignore */ }
+    if (ndusInput) ndusInput.value = '';
+    refreshCookieUi();
+    toast('Saved cookie removed from this device', 'success');
+  });
+
+  $('#theme-toggle')?.addEventListener('click', () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'night' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('teravortex-theme', next); } catch { /* ignore */ }
+    toast(next === 'light' ? 'Light mode on' : 'Dark mode on');
+  });
+
+  window.addEventListener('hashchange', routeFromHash);
+  routeFromHash();
+  showSessionState();
+  refreshLibraryBadge();
+  refreshDownloadBadge();
+
+  // Poll the downloads view while it is open and jobs are active.
+  setInterval(() => {
+    if ($('#view-downloads')?.classList.contains('active')) loadDownloads();
+  }, 4000);
 });
 icons();
