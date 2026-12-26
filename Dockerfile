@@ -11,7 +11,13 @@ COPY api ./api
 
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV DATA_DIR=/app/data
+ENV DOWNLOAD_DIR=/app/data/downloads
 EXPOSE 3000
+
+# history + download queue live here; the unprivileged node user must own it
+RUN mkdir -p /app/data/downloads && chown -R node:node /app/data
+VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s \
   CMD wget -qO- "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1
