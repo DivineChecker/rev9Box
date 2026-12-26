@@ -182,6 +182,21 @@ function refreshSession() {
     .catch(() => paintSessionUi({ configured: false }));
 }
 
+/* Only needed when the host sets ADMIN_TOKEN: the connect writes then require
+ * an x-admin-token header. Kept in this browser only, never in a URL. */
+const ADMIN_KEY = 'rev9box-admin-token';
+function adminHeaders() {
+  let t = '';
+  try { t = localStorage.getItem(ADMIN_KEY) || ''; } catch { /* ignore */ }
+  return t ? { 'x-admin-token': t } : {};
+}
+function askAdminToken() {
+  const t = window.prompt('This server is locked with ADMIN_TOKEN. Paste it:') || '';
+  const value = t.trim();
+  if (value) { try { localStorage.setItem(ADMIN_KEY, value); } catch { /* ignore */ } }
+  return value;
+}
+
 async function connectSession() {
   const input = $('#ndus');
   const btn = $('#connect-btn');
@@ -189,7 +204,12 @@ async function connectSession() {
   if (!value) { toast('Paste your TeraBox ndus cookie first', 'warning'); return; }
   if (btn) { btn.classList.add('btn-disabled'); btn.innerHTML = '<span class="loading loading-spinner loading-xs"></span> Connecting'; }
   try {
-    const { data } = await api('/api/session', { method: 'POST', body: { cookie: value } });
+    let r = await api('/api/session', { method: 'POST', body: { cookie: value }, headers: adminHeaders() });
+    if (r.status === 401) {
+      const token = askAdminToken();
+      if (token) r = await api('/api/session', { method: 'POST', body: { cookie: value }, headers: adminHeaders() });
+    }
+    const { data } = r;
     if (!data?.success) {
       toast(data?.error?.message || 'could not store that cookie', 'error');
       return;
@@ -1248,7 +1268,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Enter') { e.preventDefault(); connectSession(); }
   });
   $('#ndus-forget')?.addEventListener('click', async () => {
-    const { data } = await api('/api/session', { method: 'DELETE' });
+    let r = await api('/api/session', { method: 'DELETE', headers: adminHeaders() });
+    if (r.status === 401) {
+      const token = askAdminToken();
+      if (token) r = await api('/api/session', { method: 'DELETE', headers: adminHeaders() });
+    }
+    const data = r.data;
     paintSessionUi(data?.session || { configured: false });
     const input = $('#ndus');
     if (input) input.value = '';

@@ -543,6 +543,7 @@ binds `0.0.0.0`.
 | `HOST` | `0.0.0.0` | bind address |
 | `HTTPS_PROXY` / `HTTP_PROXY` | — | route upstream traffic through a proxy |
 | `NDUS` | — | one signed-in TeraBox session for the whole host: full playlist, 720p+, real `dlink` (value, `ndus=…`, or a whole Cookie header) |
+| `ADMIN_TOKEN` | — | optional: require `x-admin-token` on the session writes (`POST`/`DELETE /api/session`) when the host is public |
 | `DATA_DIR` | `./data` | history + download queue storage (`/tmp/rev9box` on serverless) |
 | `DOWNLOAD_DIR` | `$DATA_DIR/downloads` | where queued downloads are written |
 | `DOWNLOAD_CONCURRENCY` | `2` | parallel jobs in the download queue |

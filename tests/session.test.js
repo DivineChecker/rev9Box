@@ -17,6 +17,7 @@ const { openapiDocument } = await import('../lib/openapi.js');
 const { TeraboxClient } = await import('../lib/terabox.js');
 
 const ORIGIN = 'http://localhost:3000';
+const JSON_HEADERS = { 'content-type': 'application/json' };
 const savedDataDir = DATA;
 
 test.after(() => {
@@ -79,25 +80,25 @@ test('api/session: POST stores, GET reports without leaking, DELETE clears', asy
   assert.equal(data.session.configured, false);
 
   // No cookie -> 400.
-  res = await route({ method: 'POST', path: '/api/session', query: {}, body: '{}', origin: ORIGIN });
+  res = await route({ method: 'POST', path: '/api/session', query: {}, body: '{}', origin: ORIGIN, headers: JSON_HEADERS });
   assert.equal(res.status, 400);
 
   // Not an ndus value -> 400.
   res = await route({
-    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN,
+    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN, headers: JSON_HEADERS,
     body: JSON.stringify({ cookie: 'not-a-cookie' }),
   });
   assert.equal(res.status, 400);
 
   // Cookie in the query string is ignored (POST body only).
   res = await route({
-    method: 'POST', path: '/api/session', query: { cookie: secret }, body: '{}', origin: ORIGIN,
+    method: 'POST', path: '/api/session', query: { cookie: secret }, body: '{}', origin: ORIGIN, headers: JSON_HEADERS,
   });
   assert.equal(res.status, 400);
 
   // A real paste: verify:false keeps this test offline.
   res = await route({
-    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN,
+    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN, headers: JSON_HEADERS,
     body: JSON.stringify({ cookie: secret, verify: false }),
   });
   assert.equal(res.status, 200);
@@ -111,7 +112,7 @@ test('api/session: POST stores, GET reports without leaking, DELETE clears', asy
 
   // The bare ndus value works too.
   res = await route({
-    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN,
+    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN, headers: JSON_HEADERS,
     body: JSON.stringify({ cookie: 'plainvalue7770123456789', verify: false }),
   });
   assert.equal(res.status, 200);
@@ -216,5 +217,44 @@ test('resolve with a bare URL uses the stored session (no per-request cookie)', 
     sessionStore().clear();
     resetSessionVerdict();
     if (saved === undefined) delete process.env.NDUS; else process.env.NDUS = saved;
+  }
+});
+
+test('api/session: POST requires JSON and honours optional ADMIN_TOKEN', async () => {
+  // Plain-text body is refused (a cross-site form cannot send JSON).
+  let res = await route({
+    method: 'POST', path: '/api/session', query: {}, origin: ORIGIN,
+    headers: { 'content-type': 'text/plain' },
+    body: JSON.stringify({ cookie: 'ndus=plaintext1234567890', verify: false }),
+  });
+  assert.equal(res.status, 415);
+
+  const saved = process.env.ADMIN_TOKEN;
+  process.env.ADMIN_TOKEN = 'owner-token-1';
+  try {
+    res = await route({
+      method: 'POST', path: '/api/session', query: {}, origin: ORIGIN, headers: JSON_HEADERS,
+      body: JSON.stringify({ cookie: 'ndus=needsadmin1234567890', verify: false }),
+    });
+    assert.equal(res.status, 401);
+    res = await route({
+      method: 'DELETE', path: '/api/session', query: {}, origin: ORIGIN, headers: JSON_HEADERS,
+    });
+    assert.equal(res.status, 401);
+    res = await route({
+      method: 'POST', path: '/api/session', query: {}, origin: ORIGIN,
+      headers: { ...JSON_HEADERS, 'x-admin-token': 'owner-token-1' },
+      body: JSON.stringify({ cookie: 'ndus=needsadmin1234567890', verify: false }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(JSON.parse(res.body).stored, true);
+    // GET stays open (it never returns the secret).
+    res = await route({ method: 'GET', path: '/api/session', query: {}, origin: ORIGIN });
+    assert.equal(res.status, 200);
+    await route({ method: 'DELETE', path: '/api/session', query: {}, origin: ORIGIN, headers: { 'x-admin-token': 'owner-token-1' } });
+  } finally {
+    if (saved === undefined) delete process.env.ADMIN_TOKEN; else process.env.ADMIN_TOKEN = saved;
+    sessionStore().clear();
+    resetSessionVerdict();
   }
 });
