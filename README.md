@@ -69,7 +69,7 @@
 | 📚 | **Library** — every resolve kept as a compact, searchable record |
 | 🧾 | **OpenAPI 3.1** — `/api/openapi.json` plus a built-in API console |
 | 🔑 | **Connect once, full video everywhere** — a server-held TeraBox session (sealed at rest) unlocks the full playlist, 720p/1080p/4K and the real `dlink` for every URL |
-| 🧪 | **72 offline tests**, zero network |
+| 🧪 | **74 offline tests**, zero network |
 | 📦 | **Zero runtime dependencies** — plain Node, `fetch` + `node:crypto` |
 | 🎨 | **DaisyUI + Lexend + Lucide** landing page with live player and API docs |
 | ☁️ | **Deploy anywhere** — local, Docker, Vercel, Netlify, Render, Fly, Railway |
