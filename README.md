@@ -68,8 +68,8 @@
 | 🧺 | **Batch resolve** — up to 50 links in one request, per-link results, bounded concurrency |
 | 📚 | **Library** — every resolve kept as a compact, searchable record |
 | 🧾 | **OpenAPI 3.1** — `/api/openapi.json` plus a built-in API console |
-| 🔑 | **Signed-in unlock** — pass an `ndus` cookie for the real `dlink` and 720p/1080p/4K |
-| 🧪 | **64 offline tests**, zero network |
+| 🔑 | **Connect once, full video everywhere** — a server-held TeraBox session (sealed at rest) unlocks the full playlist, 720p/1080p/4K and the real `dlink` for every URL |
+| 🧪 | **72 offline tests**, zero network |
 | 📦 | **Zero runtime dependencies** — plain Node, `fetch` + `node:crypto` |
 | 🎨 | **DaisyUI + Lexend + Lucide** landing page with live player and API docs |
 | ☁️ | **Deploy anywhere** — local, Docker, Vercel, Netlify, Render, Fly, Railway |
@@ -393,7 +393,7 @@ These are backend facts, not bugs. They are reported honestly in the JSON.
 |---|---|---|
 | **Direct `dlink`** | `/share/download` answers `errno 400310 "need verify_v2"` — a captcha gate owned by TeraBox | Pass a signed-in `ndus` cookie, or solve the check in your browser once and paste the link into `/api/fetch` (proxied, resumable) |
 | **720p / 1080p / 4K** | `M3U8_AUTO_*` answers `errno 130` for anonymous sessions | Signed-in cookie |
-| **Playlist window** | Anonymous sessions get **one ~30 s window** (`#EXT-X-ENDLIST` after 2–4 segments) | A signed-in session: set `NDUS` on the host (one paste, every visitor gets it) or paste your own cookie in the UI |
+| **Playlist window** | Anonymous sessions get **one ~30 s window** (`#EXT-X-ENDLIST` after 2–4 segments) | A signed-in session: **connect once** in the UI (`POST /api/session`, stored sealed on the host) or set `NDUS` — then every URL plays in full |
 | **`/api/shorturlinfo`** | Dead endpoint, answers `460030 "dragdrop"` | Not used — SSR state is read instead |
 | **Serverless `/api/download`** | Vercel/Netlify cap function runtime (10–60 s) | Self-host or Docker for full-length downloads |
 
@@ -409,7 +409,25 @@ curl -s http://localhost:3000/api/resolve \
 With a valid `ndus`, `/share/download` returns a real `dlink`, `--download` fetches
 the original file byte-for-byte, and 720p+ becomes available.
 
-### 🔑 One cookie for the whole deployment (`NDUS`)
+### 🔑 Connect once — a session held by the server
+
+The UI has a **one-time connect** panel. Paste your TeraBox `ndus` cookie once;
+the host seals it (AES-256-GCM) under `DATA_DIR/session.json` and uses it for
+every later resolve, playlist and download. After that, entering a share URL
+plays the full video — no cookie pasting per URL, and no per-device state.
+
+```
+POST /api/session   {"cookie": "ndus=…"}   # stores + checks sign-in
+GET  /api/session                          # configured / verified / stored_at (never the cookie)
+DELETE /api/session                        # forget it
+```
+
+The cookie is accepted only in the POST body; no response echoes it. `GET`
+reports `source: "stored session"` and `stored: true`. `NDUS` in the environment
+still wins over the stored session, and a per-request `cookie` still wins over
+both. Without either, the anonymous ~30 s preview applies.
+
+### 🔑 Or pin it with `NDUS` in the environment
 
 Set a single environment variable on the host and every visitor gets full-length
 playback, 720p+ and a real `dlink` — nobody has to paste anything:
@@ -438,11 +456,12 @@ with it, which some accounts need.
                "detail": "direct dlink + full playlist", "source": "NDUS env" } }
 ```
 
-`configured` means the variable exists; `verified` means a live resolve actually
-proved it (real `dlink` or a non-preview playlist). Until then the UI says
-*unverified*, and if the cookie was rejected it says *rejected* — no false
-advertising. A deployment without `NDUS` behaves exactly as before: anonymous
-preview, and the cookie box in the UI still works per visitor.
+`configured` means a session exists (stored or env); `verified` means a live
+resolve or login check actually proved it (real `dlink` or a non-preview
+playlist). Until then the UI says *connected, not checked yet*, and if the
+cookie was rejected it says *needs reconnect* — no false advertising. With
+neither a stored session nor `NDUS`, the UI shows the anonymous ~30 s preview
+and the one-time connect panel.
 
 ---
 

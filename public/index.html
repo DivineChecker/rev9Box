@@ -175,44 +175,38 @@
               </span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="input input-md w-full min-w-0">
-                <i data-lucide="key-round" class="size-4 shrink-0 opacity-50"></i>
-                <input id="ndus" type="password" autocomplete="off" spellcheck="false" class="min-w-0 grow text-sm placeholder:text-sm"
-                       placeholder="Optional: your TeraBox ndus cookie — full video + 720p/1080p" />
-              </label>
-              <span id="ndus-saved" class="badge badge-success badge-soft badge-sm hidden gap-1">
-                <i data-lucide="check" class="size-3"></i> Saved on this device
-              </span>
-              <button id="ndus-forget" type="button" class="btn btn-ghost btn-xs gap-1 hidden">
-                <i data-lucide="trash-2" class="size-3.5"></i> Forget saved cookie
-              </button>
-            </div>
-            <p class="text-xs text-base-content/50">
-              Saved only in this browser on this device — never on the server. The
-              <code class="font-mono">ndus</code> value, <code class="font-mono">ndus=…</code>,
-              or a whole Cookie header all work.
-            </p>
-
             <div class="alert alert-info alert-soft hidden items-center gap-2 text-sm" id="session-note" role="status">
               <i data-lucide="server" class="size-4"></i>
-              <span class="badge badge-sm badge-soft">session</span>
+              <span id="session-badge" class="badge badge-sm badge-soft">session</span>
               <span id="session-text" class="text-xs"></span>
             </div>
 
-            <div class="collapse collapse-arrow border border-base-300 bg-base-200/60">
-              <input type="checkbox" aria-label="Full video guide" />
-              <div class="collapse-title text-sm font-semibold">🎬 How to get the full video (beyond the 30s preview)</div>
+            <div class="collapse collapse-arrow border border-base-300 bg-base-200/60" id="connect-box">
+              <input type="checkbox" id="connect-toggle" aria-label="Connect TeraBox account" />
+              <div class="collapse-title text-sm font-semibold">One-time connect: play the full video without pasting a cookie again</div>
               <div class="collapse-content text-sm">
-                <p class="mb-3 text-base-content/70">Without sign-in, TeraBox only serves a ~30 second preview. For the full video, full download and 720p/1080p, paste the <code class="font-mono text-xs">ndus</code> cookie from your own TeraBox account into the box above:</p>
-                <ul class="steps steps-vertical">
-                  <li class="step step-primary text-left">Open terabox.com (or your mirror, e.g. 1024tera.com) on a PC/laptop and log in to your account</li>
+                <p class="mb-3 text-base-content/70">TeraBox serves only a ~30 second preview to anonymous visitors. Connect your TeraBox account <b>once</b> here — after that, entering any share URL plays the full video, full download and 720p/1080p automatically.</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="input input-md min-w-0 grow">
+                    <i data-lucide="key-round" class="size-4 shrink-0 opacity-50"></i>
+                    <input id="ndus" type="password" autocomplete="off" spellcheck="false" class="min-w-0 grow text-sm placeholder:text-sm"
+                           placeholder="Paste ndus value, ndus=… or the whole Cookie header" />
+                  </label>
+                  <button id="connect-btn" type="button" class="btn btn-primary btn-md gap-1.5">
+                    <i data-lucide="plug" class="size-4"></i> Connect
+                  </button>
+                  <button id="ndus-forget" type="button" class="btn btn-ghost btn-sm gap-1 hidden">
+                    <i data-lucide="trash-2" class="size-3.5"></i> Disconnect
+                  </button>
+                </div>
+                <p class="mt-2 text-xs text-base-content/50">Stored <b>encrypted on this rev9Box server</b>, never shown back and never shared. One connect works for every URL on every device that opens this rev9Box.</p>
+                <ul class="steps steps-vertical mt-3">
+                  <li class="step step-primary text-left">Open terabox.com (or a mirror such as 1024tera.com) on a PC/laptop and log in</li>
                   <li class="step step-primary text-left">Press F12 → Application tab → Cookies → the site you logged in on</li>
                   <li class="step step-primary text-left">Copy the Value of the cookie named <b>ndus</b></li>
-                  <li class="step step-primary text-left">Paste it into the box above (<code class="font-mono text-xs">ndus=...</code> or the full cookie header both work)</li>
-                  <li class="step step-primary text-left">Select 720p/1080p quality and press Resolve — the full duration will play</li>
+                  <li class="step step-primary text-left">Paste it above and press <b>Connect</b> — done. Enter any share URL and it plays in full.</li>
                 </ul>
-                <p class="mt-3 text-base-content/70">Copying the cookie is easiest on a PC/laptop. It is saved only in this browser on this device, never on our server. Never send it to anyone in chat.</p>
+                <p class="mt-3 text-xs text-base-content/50">Copying the cookie is easiest on a PC/laptop. Never send it to anyone in chat.</p>
               </div>
             </div>
           </div>

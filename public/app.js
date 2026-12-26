@@ -43,22 +43,13 @@ function clampSeek(t, res = lastResult) {
   return max > 6 ? Math.min(x, max - 2) : x;
 }
 
-/* The visitor's own ndus cookie stays in this browser only. It is sent to
- * our API in a POST body (never a URL, never a log) and reused on every
- * resolve, playlist and download, so one paste survives reloads. */
+/* The TeraBox session lives on the server: connect once (POST /api/session),
+ * then every URL plays the full video. The browser never stores the cookie —
+ * this key only cleans up the old per-device value from earlier versions. */
 const NDUS_KEY = 'rev9box-ndus';
 
-function savedCookie() {
-  try { return localStorage.getItem(NDUS_KEY) || ''; } catch { return ''; }
-}
-function rememberCookie(value) {
-  try {
-    if (value) localStorage.setItem(NDUS_KEY, value);
-    else localStorage.removeItem(NDUS_KEY);
-  } catch { /* private mode: session-only */ }
-}
-function cookieField() {
-  return String($('#ndus')?.value || '').trim() || savedCookie();
+function forgetLegacyCookie() {
+  try { localStorage.removeItem(NDUS_KEY); } catch { /* nothing to clean */ }
 }
 
 const esc = (v) =>
@@ -139,18 +130,88 @@ function routeFromHash() {
   showView(name);
 }
 
-/* ───────────────────────── theme + cookie UI ───────────────────────── */
+/* ───────────────────────── theme + session UI ───────────────────────── */
 
-function refreshCookieUi() {
-  const saved = savedCookie();
-  $('#ndus-saved')?.classList.toggle('hidden', !saved);
-  $('#ndus-forget')?.classList.toggle('hidden', !saved);
-  return saved;
+/** True once the host holds a TeraBox session (stored or NDUS env). */
+let sessionActive = false;
+let sessionState = null;
+
+function paintSessionUi(session) {
+  sessionActive = Boolean(session?.configured);
+  sessionState = session || null;
+  const pill = $('#session-pill');
+  const pillText = $('#session-pill-text');
+  if (pill && pillText) {
+    pill.classList.remove('hidden');
+    if (!sessionActive) {
+      pillText.textContent = 'anonymous';
+      pill.className = 'badge badge-ghost badge-sm hidden items-center gap-1 sm:inline-flex';
+    } else {
+      pillText.textContent = session.verified === true ? 'full video ready'
+        : session.verified === false ? 'session rejected' : 'session connected';
+      pill.className = `badge badge-sm hidden items-center gap-1 sm:inline-flex ${session.verified === false ? 'badge-warning badge-soft' : 'badge-success badge-soft'}`;
+    }
+  }
+  const note = $('#session-note');
+  const text = $('#session-text');
+  const badge = $('#session-badge');
+  if (badge) badge.textContent = !sessionActive ? 'anonymous'
+    : session.verified === true ? 'full video ready'
+    : session.verified === false ? 'needs reconnect' : 'connected';
+  if (note && text) {
+    note.classList.remove('hidden');
+    note.classList.add('flex');
+    if (!sessionActive) {
+      text.textContent = 'Anonymous — TeraBox serves only a ~30 s preview. Connect once below and every URL plays in full.';
+    } else if (session.verified === true) {
+      text.textContent = 'Connected — full video and full download work on every URL; nothing more to paste.';
+    } else if (session.verified === false) {
+      text.textContent = `Stored session was rejected (${session.detail || 'expired'}) — reconnect below.`;
+    } else {
+      text.textContent = 'Connected — enter any share URL to confirm the session plays the full video.';
+    }
+  }
+  const forget = $('#ndus-forget');
+  if (forget) forget.classList.toggle('hidden', !session?.stored);
+  return session;
 }
-function saveCookie() {
-  const value = $('#ndus')?.value.trim() || '';
-  if (value) rememberCookie(value);
-  refreshCookieUi();
+
+function refreshSession() {
+  return api('/api/session')
+    .then(({ data }) => paintSessionUi(data?.session || { configured: false }))
+    .catch(() => paintSessionUi({ configured: false }));
+}
+
+async function connectSession() {
+  const input = $('#ndus');
+  const btn = $('#connect-btn');
+  const value = String(input?.value || '').trim();
+  if (!value) { toast('Paste your TeraBox ndus cookie first', 'warning'); return; }
+  if (btn) { btn.classList.add('btn-disabled'); btn.innerHTML = '<span class="loading loading-spinner loading-xs"></span> Connecting'; }
+  try {
+    const { data } = await api('/api/session', { method: 'POST', body: { cookie: value } });
+    if (!data?.success) {
+      toast(data?.error?.message || 'could not store that cookie', 'error');
+      return;
+    }
+    if (input) input.value = '';
+    forgetLegacyCookie();
+    paintSessionUi(data.session);
+    if (data.logged_in === true) toast('Connected — full video is now on for every URL', 'success');
+    else if (data.logged_in === false) toast('Cookie stored, but TeraBox says it is not signed in — copy a fresh ndus', 'warning');
+    else toast('Connected — full video is now on for every URL', 'success');
+    // Collapse the connect panel once it worked.
+    const toggle = $('#connect-toggle');
+    if (toggle && data.logged_in !== false) toggle.checked = false;
+  } catch (err) {
+    toast(`connect failed: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.classList.remove('btn-disabled');
+      btn.innerHTML = '<i data-lucide="plug" class="size-4"></i> Connect';
+      icons();
+    }
+  }
 }
 
 /* ───────────────────────── resolve ───────────────────────── */
@@ -283,7 +344,7 @@ function verifyPanel(res) {
         </ol>
         <div class="flex flex-wrap items-center gap-2">
           ${share ? `<a href="${esc(share)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs gap-1"><i data-lucide="external-link" class="size-3"></i> Open share page</a>` : ''}
-          <span class="text-xs text-base-content/40">or add your own ndus above and resolve again</span>
+          <span class="text-xs text-base-content/40">or connect your TeraBox account above and resolve again</span>
         </div>
         <label class="input input-sm w-full min-w-0">
           <i data-lucide="link" class="size-4 opacity-50"></i>
@@ -311,7 +372,7 @@ function wireDlinkPanel(res) {
     try {
       const r = await api('/api/fetch', {
         method: 'POST',
-        body: { url, filename: res.file?.name, cookie: cookieField() || undefined },
+        body: { url, filename: res.file?.name },
       });
       const data = r.data || {};
       if (!data.success) {
@@ -353,7 +414,6 @@ function wireSaveToServer(res) {
           name: f.name,
           size: f.size,
           quality: Number(res.stream?.quality_served) || 480,
-          cookie: cookieField() || undefined,
         },
       });
       const data = r.data || {};
@@ -473,7 +533,7 @@ function renderResult(res) {
               <i data-lucide="copy" class="size-4"></i>
             </button>
           </div>
-          <p id="quality-note" class="text-xs text-base-content/50">Stream quality served: ${esc(stream.quality_served ?? '—')}p${isPreview ? ` — without sign-in TeraBox only serves a ~${esc(Math.round(stream.window_seconds || 30))}s preview. For the full video, add your own ndus cookie above and resolve again.` : ''}</p>
+          <p id="quality-note" class="text-xs text-base-content/50">Stream quality served: ${esc(stream.quality_served ?? '—')}p${isPreview ? ` — anonymous TeraBox serves only a ~${esc(Math.round(stream.window_seconds || 30))}s preview. ${sessionActive ? 'Your stored session was not accepted — reconnect it above.' : 'Connect your TeraBox account once (panel above) and the full video plays.'}` : ''}</p>
         </div>
       </div>
 
@@ -569,7 +629,7 @@ function wirePlayerControls(res) {
     try {
       const r = await api('/api/resolve', {
         method: 'POST',
-        body: { url: link, quality: want, dlink: false, cookie: cookieField() || undefined },
+        body: { url: link, quality: want, dlink: false },
       });
       const data = r.data || {};
       if (data.success && data.proxy?.playlist) {
@@ -708,7 +768,6 @@ function play(url, { seekTo = 0, autoplay = true, resumeToast = false, onFail = 
 let busy = false;
 
 async function resolve(link) {
-  saveCookie();
   if (busy) return;
   if (!link) {
     toast('Paste a TeraBox share link first', 'warning');
@@ -728,7 +787,6 @@ async function resolve(link) {
         quality: Number($('#quality').value),
         recursive: $('#recursive').checked,
         dlink: $('#want-dlink').checked,
-        cookie: cookieField() || undefined,
       },
     });
     const data = r.data || {};
@@ -736,12 +794,14 @@ async function resolve(link) {
     else {
       renderResult(data);
       if (data.verify_required) {
-        toast('TeraBox asked for a browser check (verify_v2) — use the panel below, or add a fresh ndus', 'warning');
+        toast('TeraBox asked for a browser check (verify_v2) — reconnect your TeraBox account below', 'warning');
       } else if (data.stream?.anonymous_preview) {
-        toast('Preview only — add your ndus cookie for the full video', 'warning');
-      } else if (cookieField()) {
+        toast('Preview only — connect your TeraBox account below for the full video', 'warning');
+      } else if (sessionActive) {
         toast('Signed-in session accepted — full video unlocked');
       }
+      // The verdict can flip after a resolve: keep the pill honest.
+      refreshSession();
     }
   } catch (err) {
     toast(`request failed: ${err.message}`, 'error');
@@ -852,7 +912,6 @@ async function runBatch(event) {
         quality: Number($('#batch-quality').value),
         recursive: $('#batch-recursive').checked,
         dlink: $('#batch-dlink').checked,
-        cookie: cookieField() || undefined,
       },
     });
     const data = r.data || {};
@@ -1093,6 +1152,8 @@ async function loadApiEndpoints() {
         $('#api-body').value = '{"url":"https://terabox.com/s/XXXXXXXXXXXXXX","quality":480}';
       } else if (path === '/api/fetch') {
         $('#api-body').value = '{"url":"https://d.terabox.com/file/…","filename":"movie.mkv"}';
+      } else if (path === '/api/session' && b.dataset.method === 'POST') {
+        $('#api-body').value = '{"cookie":"ndus=…"}';
       } else if (path === '/api/downloads') {
         $('#api-body').value = '{"url":"https://terabox.com/s/XXXXXXXXXXXXXX"}';
       } else if (path === '/api/library' && b.dataset.method === 'DELETE') {
@@ -1143,27 +1204,7 @@ async function sendApi() {
 /* ───────────────────────── init ───────────────────────── */
 
 function showSessionState() {
-  return api('/api/health').then(({ data }) => {
-    const session = data?.session;
-    const pill = $('#session-pill');
-    const pillText = $('#session-pill-text');
-    if (!session?.configured) return;
-    if (pill && pillText) {
-      pill.classList.remove('hidden');
-      pillText.textContent = session.verified === true ? 'server session' : session.verified === false ? 'session rejected' : 'session set';
-      pill.className = `badge badge-sm hidden items-center gap-1 sm:inline-flex ${session.verified === true ? 'badge-success badge-soft' : 'badge-warning badge-soft'}`;
-    }
-    const note = $('#session-note');
-    const text = $('#session-text');
-    if (!note || !text) return;
-    note.classList.remove('hidden');
-    note.classList.add('flex');
-    text.textContent = session.verified === true
-      ? 'Host session verified — full video + full download enabled; the ndus box is optional.'
-      : session.verified === false
-        ? `Host session rejected (${session.detail || 'cookie expired'}) — paste your own ndus for full video.`
-        : 'Host session configured, not checked yet — resolve once to verify.';
-  }).catch(() => {});
+  return refreshSession();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1200,19 +1241,18 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#api-copy')?.addEventListener('click', () => copy($('#api-response').textContent || '', 'Response copied'));
   loadApiEndpoints();
 
-  // cookie field
-  const ndusInput = $('#ndus');
-  if (ndusInput) {
-    const saved = refreshCookieUi();
-    if (saved && !ndusInput.value) ndusInput.value = saved;
-    ndusInput.addEventListener('change', saveCookie);
-    ndusInput.addEventListener('blur', saveCookie);
-  }
-  $('#ndus-forget')?.addEventListener('click', () => {
-    try { localStorage.removeItem(NDUS_KEY); } catch { /* ignore */ }
-    if (ndusInput) ndusInput.value = '';
-    refreshCookieUi();
-    toast('Saved cookie removed from this device', 'success');
+  // one-time TeraBox connect (stored on the server, not in this browser)
+  forgetLegacyCookie();
+  $('#connect-btn')?.addEventListener('click', connectSession);
+  $('#ndus')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); connectSession(); }
+  });
+  $('#ndus-forget')?.addEventListener('click', async () => {
+    const { data } = await api('/api/session', { method: 'DELETE' });
+    paintSessionUi(data?.session || { configured: false });
+    const input = $('#ndus');
+    if (input) input.value = '';
+    toast('Disconnected — the stored TeraBox session was removed', 'success');
   });
 
   $('#theme-toggle')?.addEventListener('click', () => {
