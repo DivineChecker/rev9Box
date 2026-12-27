@@ -570,7 +570,8 @@ test('session verdict needs evidence: captcha and preview fail, dlink passes', (
   const saved = process.env.NDUS;
   process.env.NDUS = 'ndus=evidencevalue123';
 
-  // A captcha gate on a signed-in attempt: the cookie is rejected.
+  // Captcha plus a preview playlist: rejected either way. The preview check
+  // runs first, so the detail names the playlist, not the captcha.
   noteSessionVerdict({
     stream: { segment_count: 2, anonymous_preview: true, window_seconds: 19 },
     download_error: { errno: 400310, errmsg: 'need verify_v2' },
@@ -579,7 +580,7 @@ test('session verdict needs evidence: captcha and preview fail, dlink passes', (
   let info = sessionInfo();
   assert.equal(info.configured, true);
   assert.equal(info.verified, false);
-  assert.equal(info.detail, 'need verify_v2');
+  assert.match(info.detail, /preview-only playlist/);
   assert.match(info.note, /rejected/);
   assert.doesNotMatch(JSON.stringify(info), /evidencevalue123/);
 
@@ -591,6 +592,27 @@ test('session verdict needs evidence: captcha and preview fail, dlink passes', (
   info = sessionInfo();
   assert.equal(info.verified, false);
   assert.match(info.detail, /preview-only playlist/);
+
+  // Captcha on dlink with a playlist that covers the whole file: the session
+  // is signed in and working, only the direct download is gated.
+  noteSessionVerdict({
+    file: { duration: 806 },
+    stream: { segment_count: 81, anonymous_preview: false, window_seconds: 806 },
+    download_error: { errno: 400310, errmsg: 'need verify_v2' },
+    verify_required: true,
+  });
+  info = sessionInfo();
+  assert.equal(info.verified, true);
+  assert.match(info.detail, /full playlist/);
+  assert.doesNotMatch(JSON.stringify(info), /evidencevalue123/);
+
+  // Captcha with no usable playlist window: still rejected.
+  noteSessionVerdict({
+    stream: { segment_count: 0, anonymous_preview: false, window_seconds: 0 },
+    verify_required: true,
+  });
+  assert.equal(sessionInfo().verified, false);
+  assert.equal(sessionInfo().detail, 'need verify_v2');
 
   // A short clip served whole is inconclusive: it must not flip the verdict.
   noteSessionVerdict({ file: { duration: 19 }, stream: { segment_count: 2, anonymous_preview: false, window_seconds: 19 } });
