@@ -19,9 +19,26 @@ let qualityMode = 'auto'; // 'auto' adapts up/down; manual pick overrides
 let autoCooldownUntil = 0;
 let stablePlayingSince = 0;
 
+/* Folder browsing: a directory link lists every item in the folder as cards.
+ * The directory itself is fetched on demand from /api/folder, so a deep or
+ * huge folder opens fast instead of being walked whole. */
+let playingFile = null;   // the folder item currently in the player
+let folderListing = null; // last /api/folder payload
+let folderRoot = '/';     // the share's own folder
+let folderDir = '/';      // directory being shown
+let folderUrl = '';       // share link the listing belongs to
+let folderQuality = 480;
+
 const QUALITY_RUNGS = [360, 480, 720, 1080, 2160];
 
 function qualityOptions(res) {
+  if (playingFile) {
+    const pw = Number(playingFile.width) || 0; const ph = Number(playingFile.height) || 0;
+    const pshort = pw && ph ? Math.min(pw, ph) : 0;
+    if (!pshort) return [360, 480];
+    const popts = QUALITY_RUNGS.filter((q) => q <= pshort);
+    return popts.length ? popts : [360];
+  }
   const fromApi = res?.stream?.quality_options;
   if (Array.isArray(fromApi) && fromApi.length) return fromApi.map(Number);
   const w = Number(res?.file?.width) || 0; const h = Number(res?.file?.height) || 0;
@@ -32,9 +49,9 @@ function qualityOptions(res) {
 }
 function playableWindow(res = lastResult) {
   const v = $('#player');
-  const dur = Number(v?.duration) || Number(res?.file?.duration) || 0;
+  const dur = Number(v?.duration) || Number(playingFile?.duration) || Number(res?.file?.duration) || 0;
   const win = Number(res?.stream?.window_seconds) || 0;
-  if (res?.stream?.anonymous_preview && win) return Math.min(dur || win, win);
+  if (!playingFile && res?.stream?.anonymous_preview && win) return Math.min(dur || win, win);
   return dur;
 }
 function clampSeek(t, res = lastResult) {
@@ -348,6 +365,147 @@ function renderExplorer(res, dir = '') {
     </div>`;
 }
 
+/* ── folder browser: every item in a directory link, as cards ── */
+
+/** Path segments of a share directory, relative to the share root. */
+function dirSegments(dir) {
+  const root = String(folderRoot || '/').replace(/\/+$/, '');
+  const full = String(dir || '/').replace(/\/+$/, '');
+  const rel = root && full.startsWith(root) ? full.slice(root.length) : full;
+  return rel.split('/').filter(Boolean);
+}
+
+/** Fetch one directory of the share and paint it. */
+async function loadFolder(dir) {
+  const url = folderUrl;
+  if (!url) return;
+  const want = dir || '/';
+  const box = $('#folder-grid');
+  if (box) {
+    box.innerHTML = `<div class="col-span-full flex items-center justify-center gap-2 p-10 text-sm text-base-content/60">
+      <span class="loading loading-spinner loading-sm"></span> Listing folder…</div>`;
+  }
+  try {
+    const r = await api(`/api/folder?url=${encodeURIComponent(url)}&dir=${encodeURIComponent(want)}&quality=${folderQuality}`);
+    const data = r.data || {};
+    if (!data.success) {
+      if (box) box.innerHTML = `<div class="col-span-full p-10 text-center text-sm text-error">${esc(data.error?.message || 'could not list this folder')}</div>`;
+      return;
+    }
+    folderListing = data;
+    folderDir = data.dir || want;
+    paintFolder();
+  } catch (err) {
+    if (box) box.innerHTML = `<div class="col-span-full p-10 text-center text-sm text-error">${esc(err.message)}</div>`;
+  }
+}
+
+function paintFolder() {
+  const data = folderListing;
+  const box = $('#folder-grid');
+  if (!data || !box) return;
+  const segs = dirSegments(data.dir);
+  const crumbs = [`<li><button data-folder-dir="${esc(folderRoot)}" class="gap-1"><i data-lucide="home" class="size-3.5"></i>Home</button></li>`]
+    .concat(segs.map((s, i) => {
+      const path = `${folderRoot.replace(/\/+$/, '')}/${segs.slice(0, i + 1).join('/')}`;
+      return `<li><button data-folder-dir="${esc(path)}">${esc(s)}</button></li>`;
+    })).join('');
+  const total = (data.folders || []).length + (data.files || []).length;
+  const head = $('#folder-crumbs');
+  if (head) head.innerHTML = `<ul>${crumbs}</ul>`;
+  const count = $('#folder-count');
+  if (count) {
+    count.textContent = `${total} item${total === 1 ? '' : 's'}`
+      + ((data.folders || []).length ? ` · ${data.folders.length} folder${data.folders.length === 1 ? '' : 's'}` : '')
+      + ((data.files || []).length ? ` · ${data.files.length} file${data.files.length === 1 ? '' : 's'}` : '');
+  }
+
+  const folderCards = (data.folders || []).map((d) => `
+    <button type="button" data-folder-dir="${esc(d.path)}"
+            class="card card-hover flex-row items-center gap-3 border border-base-300 bg-base-100 p-4 text-left">
+      <i data-lucide="folder" class="size-8 shrink-0 text-warning"></i>
+      <span class="min-w-0">
+        <span class="block truncate text-sm font-semibold" title="${esc(d.name)}">${esc(d.name)}</span>
+        <span class="block text-xs text-base-content/50">Folder</span>
+      </span>
+    </button>`).join('');
+
+  const fileCards = (data.files || []).map((f, i) => {
+    const [icon, tone] = fileIcon(f);
+    const isVideo = f.category_name === 'video';
+    const thumb = f.thumbnails?.url2 || f.thumbnails?.url1 || f.thumbnail || '';
+    return `
+    <div class="card card-hover overflow-hidden border border-base-300 bg-base-100">
+      <figure class="relative aspect-video w-full bg-base-200">
+        ${thumb
+          ? `<img src="${esc(thumb)}" alt="" class="h-full w-full object-cover" loading="lazy" onerror="this.remove()" />`
+          : `<span class="grid h-full w-full place-items-center"><i data-lucide="${icon}" class="size-10 ${tone}"></i></span>`}
+        ${f.duration_hms ? `<span class="absolute bottom-2 right-2 badge badge-sm badge-neutral">${esc(f.duration_hms)}</span>` : ''}
+        <span class="absolute left-2 top-2 badge badge-sm badge-neutral badge-soft">${esc(fileType(f))}</span>
+      </figure>
+      <div class="card-body gap-2 p-4">
+        <p class="line-clamp-2 min-h-[2.5rem] text-sm font-semibold" title="${esc(f.name)}">${esc(f.name)}</p>
+        <p class="truncate text-xs text-base-content/60">${esc(f.size_human || fmtBytes(f.size))}${f.modified_at ? ` · ${esc(String(f.modified_at).slice(0, 10))}` : ''}</p>
+        <div class="card-actions mt-1 flex-wrap gap-1">
+          ${isVideo ? `<button type="button" class="btn btn-primary btn-xs gap-1" data-play-file="${i}"><i data-lucide="play" class="size-3"></i> Play</button>` : ''}
+          ${f.proxy?.download ? `<a href="${esc(f.proxy.download)}" class="btn btn-ghost btn-xs gap-1" title="Download ${esc(f.name)}"><i data-lucide="download" class="size-3"></i> Download</a>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  box.innerHTML = folderCards + fileCards
+    || `<div class="col-span-full rounded-box border border-dashed border-base-300 p-10 text-center text-sm text-base-content/50">This folder is empty</div>`;
+
+  icons();
+  box.querySelectorAll('[data-folder-dir]').forEach((el) => {
+    el.addEventListener('click', () => loadFolder(el.dataset.folderDir));
+  });
+  box.querySelectorAll('[data-play-file]').forEach((el) => {
+    el.addEventListener('click', () => playFolderFile(Number(el.dataset.playFile)));
+  });
+  if (head) {
+    head.querySelectorAll('[data-folder-dir]').forEach((el) => {
+      el.addEventListener('click', () => loadFolder(el.dataset.folderDir));
+    });
+  }
+}
+
+/** Put a folder item in the player and update the header to match it. */
+function playFolderFile(index) {
+  const f = (folderListing?.files || [])[index];
+  if (!f || !f.proxy?.playlist) return;
+  playingFile = f;
+  const title = $('#result-title');
+  if (title) title.textContent = f.name || '—';
+  const dl = $('#result-download');
+  if (dl && f.proxy.download) dl.href = f.proxy.download;
+  const badges = $('#result-badges');
+  if (badges) {
+    badges.innerHTML = (f.category_name ? `<span class="badge badge-ghost badge-sm">${esc(f.category_name)}</span>` : '')
+      + (f.duration_hms ? `<span class="badge badge-ghost badge-sm">${esc(f.duration_hms)}</span>` : '');
+  }
+  const save = $('#save-server');
+  if (save) save.dataset.fsId = String(f.fs_id || '');
+  currentPlaylist = f.proxy.playlist;
+  currentQuality = folderQuality;
+  const stage = $('#stage');
+  stage?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  startInlinePlayback(f.proxy.playlist, f);
+  toast(`Playing ${f.name || 'file'}`);
+}
+
+function startInlinePlayback(playlist, file = null) {
+  $('#stage-thumb')?.classList.add('hidden');
+  $('#stage-overlay')?.classList.add('hidden');
+  $('#player-wrap')?.classList.remove('hidden');
+  const key = `rev9box-pos:${file?.name || lastResult?.file?.name || lastResult?.query?.surl || 'video'}`;
+  let saved = 0;
+  try { saved = Number(localStorage.getItem(key) || 0); } catch { saved = 0; }
+  const resumeAt = saved > 5 ? saved : 0;
+  play(playlist, { seekTo: resumeAt, resumeToast: resumeAt > 0 });
+}
+
 /** TeraBox's verify_v2 gate belongs to the visitor's browser. We do not solve
  *  it; we explain it and proxy the link they get after passing it. */
 function verifyPanel(res) {
@@ -421,7 +579,9 @@ function wireSaveToServer(res) {
   const btn = $('#save-server');
   if (!btn) return;
   btn.addEventListener('click', async () => {
-    const f = res.file || {};
+    // Queue whatever is showing: the folder item in the player, else the
+    // resolved primary file.
+    const f = playingFile || res.file || {};
     if (!f.fs_id || !res.query?.surl) return;
     btn.classList.add('btn-disabled');
     btn.innerHTML = '<span class="loading loading-spinner loading-xs"></span> Queuing…';
@@ -433,7 +593,7 @@ function wireSaveToServer(res) {
           fs_id: f.fs_id,
           name: f.name,
           size: f.size,
-          quality: Number(res.stream?.quality_served) || 480,
+          quality: Number(playingFile ? folderQuality : res.stream?.quality_served) || 480,
         },
       });
       const data = r.data || {};
@@ -455,6 +615,7 @@ function wireSaveToServer(res) {
 
 function renderResult(res) {
   lastResult = res;
+  playingFile = null;
   currentQuality = Number(res.stream?.quality_served) || null;
   currentPlaylist = res.proxy?.playlist || null;
   const f = res.file || {};
@@ -462,6 +623,7 @@ function renderResult(res) {
   const stream = res.stream || {};
   const proxy = res.proxy || {};
   const thumbUrl = proxy.thumbnail || f.thumbnail || '';
+  const isFolder = Boolean(s.is_folder);
 
   const badges = [];
   if (res.status === 200) badges.push(`<span class="badge badge-success badge-sm gap-1"><i data-lucide="check" class="size-3"></i>200</span>`);
@@ -525,8 +687,8 @@ function renderResult(res) {
         </div>
         <div class="card-body min-w-0 gap-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
-            <h2 class="card-title min-w-0 text-lg break-all sm:text-xl">${esc(f.name || '—')}</h2>
-            <div class="flex flex-wrap items-center gap-1">${badges.join('')}</div>
+            <h2 id="result-title" class="card-title min-w-0 text-lg break-all sm:text-xl">${esc(f.name || '—')}</h2>
+            <div id="result-badges" class="flex flex-wrap items-center gap-1">${badges.join('')}</div>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/60">
             <span class="inline-flex items-center gap-1"><i data-lucide="user-round" class="size-3.5"></i>${esc(s.author?.username || 'unknown')}</span>
@@ -544,7 +706,7 @@ function renderResult(res) {
             <button id="play-btn" class="btn btn-primary btn-sm gap-2">
               <i data-lucide="play" class="size-4"></i> Play stream
             </button>
-            ${proxy.download ? `<a href="${esc(proxy.download)}" class="btn btn-secondary btn-sm gap-2"><i data-lucide="download" class="size-4"></i> ${isPreview ? 'Download preview' : 'Download'}</a>` : ''}
+            ${proxy.download ? `<a id="result-download" href="${esc(proxy.download)}" class="btn btn-secondary btn-sm gap-2"><i data-lucide="download" class="size-4"></i> ${isPreview ? 'Download preview' : 'Download'}</a>` : ''}
             ${res.download_url ? `<a href="${esc(res.download_url)}" class="btn btn-accent btn-sm gap-2"><i data-lucide="zap" class="size-4"></i> Direct file</a>` : ''}
             <button id="save-server" type="button" class="btn btn-outline btn-sm gap-2">
               <i data-lucide="download-cloud" class="size-4"></i> Save to server
@@ -559,9 +721,18 @@ function renderResult(res) {
 
       ${res.verify_required ? verifyPanel(res) : ''}
 
+      ${isFolder ? `
+      <div class="card card-border min-w-0 overflow-hidden bg-base-100 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 px-4 py-3">
+          <h3 class="card-title text-base gap-2"><i data-lucide="folder-open" class="size-4 text-warning"></i> Folder contents</h3>
+          <span id="folder-count" class="text-xs text-base-content/60"></span>
+        </div>
+        <div id="folder-crumbs" class="breadcrumbs max-w-full overflow-x-auto px-4 pt-2 text-sm"></div>
+        <div id="folder-grid" class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4"></div>
+      </div>` : `
       <div class="card card-border min-w-0 overflow-hidden bg-base-100 shadow-sm">
         <div id="explorer">${renderExplorer(res)}</div>
-      </div>
+      </div>`}
     </div>`;
 
   icons();
@@ -570,9 +741,6 @@ function renderResult(res) {
   $('#copy-share')?.addEventListener('click', () => copy(res.query?.canonical_url || res.query?.input || '', 'Share link copied'));
 
   const startInline = () => {
-    $('#stage-thumb')?.classList.add('hidden');
-    $('#stage-overlay')?.classList.add('hidden');
-    $('#player-wrap')?.classList.remove('hidden');
     const key = `rev9box-pos:${res.file?.name || res.query?.surl || 'video'}`;
     let saved = 0;
     try { saved = Number(localStorage.getItem(key) || 0); } catch { saved = 0; }
@@ -580,26 +748,38 @@ function renderResult(res) {
     const resumeAt = saved > 5 && (!win || saved < win - 5) ? saved : 0;
     currentQuality = Number(stream.quality_served) || null;
     currentPlaylist = proxy.playlist;
+    // Play straight away, then resume if there is a saved position.
     play(proxy.playlist, { seekTo: resumeAt, resumeToast: resumeAt > 0 });
+    $('#stage-thumb')?.classList.add('hidden');
+    $('#stage-overlay')?.classList.add('hidden');
+    $('#player-wrap')?.classList.remove('hidden');
   };
   $('#play-btn')?.addEventListener('click', startInline);
   $('#thumb-play')?.addEventListener('click', startInline);
   wirePlayerControls(res);
-  const wireExplorer = () => {
-    output.querySelectorAll('[data-open-dir]').forEach((row) => {
-      row.addEventListener('click', () => {
-        $('#explorer').innerHTML = renderExplorer(res, row.dataset.openDir);
-        icons(); wireExplorer();
+  if (isFolder) {
+    folderUrl = res.query?.canonical_url || res.query?.input || '';
+    folderRoot = s.root_dir || '/';
+    folderDir = folderRoot;
+    folderQuality = Number(stream.quality_served) || 480;
+    loadFolder(folderRoot);
+  } else {
+    const wireExplorer = () => {
+      output.querySelectorAll('[data-open-dir]').forEach((row) => {
+        row.addEventListener('click', () => {
+          $('#explorer').innerHTML = renderExplorer(res, row.dataset.openDir);
+          icons(); wireExplorer();
+        });
       });
-    });
-    output.querySelectorAll('[data-dir]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        $('#explorer').innerHTML = renderExplorer(res, btn.dataset.dir);
-        icons(); wireExplorer();
+      output.querySelectorAll('[data-dir]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          $('#explorer').innerHTML = renderExplorer(res, btn.dataset.dir);
+          icons(); wireExplorer();
+        });
       });
-    });
-  };
-  wireExplorer();
+    };
+    wireExplorer();
+  }
   output.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -647,18 +827,40 @@ function wirePlayerControls(res) {
     if (sel) sel.disabled = true;
     toast(auto ? `Auto quality: switching to ${want}p…` : `Switching to ${want}p…`);
     try {
-      const r = await api('/api/resolve', {
-        method: 'POST',
-        body: { url: link, quality: want, dlink: false },
-      });
-      const data = r.data || {};
-      if (data.success && data.proxy?.playlist) {
-        const served = Number(data.stream?.quality_served) || want;
-        lastResult = data;
-        currentPlaylist = data.proxy.playlist;
+      let playlist = null;
+      let served = want;
+      if (playingFile) {
+        // A folder item: re-list its directory at the new quality rather than
+        // re-resolving the share, which would load the primary file instead.
+        const r = await api(`/api/folder?url=${encodeURIComponent(folderUrl)}&dir=${encodeURIComponent(folderDir)}&quality=${want}`);
+        const data = r.data || {};
+        const match = (data.files || []).find((x) => String(x.fs_id) === String(playingFile.fs_id));
+        if (data.success && match?.proxy?.playlist) {
+          playingFile = match;
+          folderListing = data;
+          playlist = match.proxy.playlist;
+        } else {
+          toast(data.error?.message || 'quality not available', 'warning');
+        }
+      } else {
+        const r = await api('/api/resolve', {
+          method: 'POST',
+          body: { url: link, quality: want, dlink: false },
+        });
+        const data = r.data || {};
+        if (data.success && data.proxy?.playlist) {
+          lastResult = data;
+          served = Number(data.stream?.quality_served) || want;
+          playlist = data.proxy.playlist;
+        } else {
+          toast(data.error?.message || 'quality not available', 'warning');
+        }
+      }
+      if (playlist) {
+        currentPlaylist = playlist;
         syncQualityUi(served);
         if (served !== want) toast(`${want}p is not supported for this video — Auto playing ${served}p`, 'warning');
-        play(data.proxy.playlist, {
+        play(playlist, {
           seekTo: at, autoplay: wasPlaying,
           onFail: () => {
             toast(`Could not load ${served}p — back to ${prevQuality}p`, 'warning');
@@ -670,7 +872,6 @@ function wirePlayerControls(res) {
         return true;
       }
       syncQualityUi(prevQuality);
-      toast(data.error?.message || 'quality not available', 'warning');
       return false;
     } catch (err) {
       syncQualityUi(prevQuality);

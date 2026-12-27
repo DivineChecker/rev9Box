@@ -101,7 +101,8 @@ test('openapi: valid 3.1 document covering the whole router', () => {
   assert.equal(doc.servers[0].url, 'https://tv.example');
   for (const p of ['/api/resolve', '/api/batch', '/api/library', '/api/downloads',
     '/api/downloads/{id}', '/api/downloads/{id}/file', '/api/playlist.m3u8', '/api/segment',
-    '/api/thumbnail', '/api/download', '/api/fetch', '/api/health', '/api/session', '/api/openapi.json']) {
+    '/api/thumbnail', '/api/download', '/api/fetch', '/api/health', '/api/session', '/api/folder',
+    '/api/openapi.json']) {
     assert.ok(doc.paths[p], `missing path ${p}`);
   }
   assert.ok(doc.paths['/api/resolve'].post);

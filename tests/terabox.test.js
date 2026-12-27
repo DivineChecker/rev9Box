@@ -434,6 +434,46 @@ test('listDir: falls back to the 1-prefixed shorturl', async () => {
   assert.deepEqual(seen, ['DEMOtoken0001', '1DEMOtoken0001']);
 });
 
+test('listDir: a signed-in listing carries the page jsToken', async () => {
+  // Live finding: with a signed-in cookie /share/list answers errno 4000020
+  // "need verify" unless the page's jsToken travels with the request.
+  const client = new TeraboxClient({ delay: 0 });
+  client.surl = 'DEMOtoken0001';
+  client.referer = 'https://www.terabox.com/sharing/link?surl=DEMOtoken0001';
+  client.jsToken = 'PAGEJSTOKEN';
+
+  const seen = [];
+  client.request = async (method, url, { params }) => {
+    seen.push({ shorturl: params.shorturl, jsToken: params.jsToken, root: params.root });
+    const ok = params.jsToken === 'PAGEJSTOKEN';
+    return {
+      json: async () => (ok
+        ? { errno: 0, list: [{ server_filename: 'a.mp4', isdir: '0', size: '1', fs_id: '1' }] }
+        : { errno: 4000020, errmsg: 'need verify' }),
+    };
+  };
+
+  const batch = await client.listDir('/');
+  assert.equal(batch.length, 1);
+  assert.equal(seen[0].jsToken, 'PAGEJSTOKEN');
+  assert.equal(seen[0].root, 1);
+});
+
+test('listDir: an anonymous listing sends no jsToken', async () => {
+  const client = new TeraboxClient({ delay: 0 });
+  client.surl = 'DEMOtoken0001';
+  client.referer = 'https://www.terabox.com/sharing/link?surl=DEMOtoken0001';
+
+  let sent;
+  client.request = async (method, url, { params }) => {
+    sent = params;
+    return { json: async () => ({ errno: 0, list: [] }) };
+  };
+
+  await client.listDir('/');
+  assert.equal('jsToken' in sent, false);
+});
+
 test('fetchAll: deleted share maps to 404 / errno 460030', async () => {
   const client = new TeraboxClient({ delay: 0 });
   client.loadShare = async () => {
