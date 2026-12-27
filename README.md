@@ -69,7 +69,7 @@
 | 📚 | **Library** — every resolve kept as a compact, searchable record |
 | 🧾 | **OpenAPI 3.1** — `/api/openapi.json` plus a built-in API console |
 | 🔑 | **Connect once, full video everywhere** — a server-held TeraBox session (sealed at rest) unlocks the full playlist, 720p/1080p/4K and the real `dlink` for every URL |
-| 🧪 | **74 offline tests**, zero network |
+| 🧪 | **81 offline tests**, zero network |
 | 📦 | **Zero runtime dependencies** — plain Node, `fetch` + `node:crypto` |
 | 🎨 | **DaisyUI + Lexend + Lucide** landing page with live player and API docs |
 | ☁️ | **Deploy anywhere** — local, Docker, Vercel, Netlify, Render, Fly, Railway |
@@ -426,6 +426,23 @@ The cookie is accepted only in the POST body; no response echoes it. `GET`
 reports `source: "stored session"` and `stored: true`. `NDUS` in the environment
 still wins over the stored session, and a per-request `cookie` still wins over
 both. Without either, the anonymous ~30 s preview applies.
+
+### 📁 Folder links — every item listed
+
+A directory link lists **every item in the folder** as cards: each file with its
+own play and download links, each subfolder clickable to walk into. The directory
+is fetched on demand, so a deep or huge folder opens fast instead of being walked
+whole.
+
+```
+GET /api/folder?url=<share link>&dir=/path      # one directory: files + subfolders
+GET /api/folder?url=<share link>&dir=/path&quality=720
+```
+
+Every listed file carries `proxy.playlist` and `proxy.download`, so an item
+plays or downloads without re-resolving the share. `dir` must be an absolute
+path inside the share; traversal is refused. A single-file share still shows the
+plain file table.
 
 ### 🔑 Or pin it with `NDUS` in the environment
 
