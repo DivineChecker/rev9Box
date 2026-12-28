@@ -68,7 +68,8 @@ test('session store: TOKEN_SECRET makes the key portable', () => {
   const b = createSessionStore({ dir, tokenSecret: 'secret-two' });
   assert.equal(b.get(), null, 'a different secret must not open it');
   const c = createSessionStore({ dir, tokenSecret: 'secret-one' });
-  assert.equal(c.get(), 'ndus=portable1234567890');
+  // set() strips the ndus= prefix; the store holds the bare token
+  assert.equal(c.get(), 'portable1234567890');
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -139,11 +140,13 @@ test('api/session: GET/POST/DELETE envelope and 405 on PUT', async () => {
 });
 
 test('serverCookie: NDUS env wins over the stored session', async () => {
+  // set() normalizes legacy prefixed records to the bare value
   sessionStore().set('ndus=storedvalue1234567890');
+  assert.equal(sessionStore().get(), 'storedvalue1234567890');
   const saved = process.env.NDUS;
   delete process.env.NDUS;
   try {
-    assert.equal(serverCookie(), 'ndus=storedvalue1234567890');
+    assert.equal(serverCookie(), 'storedvalue1234567890');
     process.env.NDUS = 'ndus=envvalue2';
     assert.equal(serverCookie(), 'envvalue2');
   } finally {

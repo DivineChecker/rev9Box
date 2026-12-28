@@ -21,6 +21,7 @@ import {
   TeraboxError,
   QUALITY_TYPES,
   isListingCaptcha,
+  parseWapFileList,
 } from '../lib/terabox.js';
 
 import { encodeToken, decodeToken, route, envNdu, sessionConfigured, sessionInfo, noteSessionVerdict } from '../lib/app.js';
@@ -160,6 +161,24 @@ test('parseInitialState rejects a page with no shareInfo', () => {
     () => parseInitialState('window.__INITIAL_STATE__ = {"pinia":{}};'),
     /shareInfo missing/,
   );
+});
+
+test('parseWapFileList: reads share.fileList from the wap SSR state', () => {
+  const html = `<html><script>window.__INITIAL_STATE__ = {"share":{"nowPath":"/F","fileList":[
+    {"server_filename":"F","path":"/F","isdir":"1","size":"0","fs_id":"11"},
+    {"server_filename":"a.jpg","path":"/F/a.jpg","isdir":"0","size":"5","fs_id":"12"}
+  ]}};</script></html>`;
+  const rows = parseWapFileList(html);
+  assert.ok(Array.isArray(rows));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].isdir, '1');
+  assert.equal(rows[1].server_filename, 'a.jpg');
+});
+
+test('parseWapFileList: no state / non-array / broken JSON all return null', () => {
+  assert.equal(parseWapFileList('<html>nothing</html>'), null);
+  assert.equal(parseWapFileList('window.__INITIAL_STATE__ = {"share":{}};'), null);
+  assert.equal(parseWapFileList('window.__INITIAL_STATE__ = {broken'), null);
 });
 
 // ---------------------------------------------------------------------------
