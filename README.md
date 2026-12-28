@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XKaiiddo/TeraVortex/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/XKaiiddo/rev9Box?style=flat-square" /></a>
-  <a href="https://github.com/XKaiiddo/TeraVortex/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
+  <a href="https://github.com/DivineChecker/rev9Box/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/DivineChecker/rev9Box?style=flat-square" /></a>
+  <a href="https://github.com/DivineChecker/rev9Box/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
   <img alt="node" src="https://img.shields.io/badge/node-%3E%3D18.17-339933?style=flat-square" />
   <img alt="deps" src="https://img.shields.io/badge/runtime%20deps-0-success?style=flat-square" />
   <img alt="ui" src="https://img.shields.io/badge/UI-DaisyUI%20%2B%20Lexend-6419e6?style=flat-square" />
@@ -27,7 +27,7 @@
 
 <p align="center">
   🌐 <b>Live:</b> <a href="http://185.249.196.31:3000">185.249.196.31:3000</a> ·
-  ⭐ <a href="https://github.com/XKaiiddo/TeraVortex">Star on GitHub</a> ·
+  ⭐ <a href="https://github.com/DivineChecker/rev9Box">Star on GitHub</a> ·
   ✈️ <a href="https://xkaiiddo.t.me">Telegram</a>
 </p>
 
@@ -82,7 +82,7 @@ Requires **Node 18.17+** (Node 20/22/24 recommended). No `npm install` needed �
 app has no runtime dependencies.
 
 ```bash
-git clone https://github.com/XKaiiddo/TeraVortex.git
+git clone https://github.com/DivineChecker/rev9Box.git
 cd rev9Box
 npm start
 ```
@@ -625,7 +625,8 @@ OpenAPI document.
 
 ## 📄 License
 
-[MIT](LICENSE) © [XKaiiddo](https://github.com/XKaiiddo)
+[MIT](LICENSE) © [XKaiiddo](https://github.com/XKaiiddo) — rev9Box is a fork of
+[TeraVortex](https://github.com/XKaiiddo/TeraVortex), rewritten and extended.
 
 ---
 
