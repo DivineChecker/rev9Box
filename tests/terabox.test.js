@@ -20,6 +20,7 @@ import {
   TeraboxClient,
   TeraboxError,
   QUALITY_TYPES,
+  isListingCaptcha,
 } from '../lib/terabox.js';
 
 import { encodeToken, decodeToken, route, envNdu, sessionConfigured, sessionInfo, noteSessionVerdict } from '../lib/app.js';
@@ -472,6 +473,50 @@ test('listDir: an anonymous listing sends no jsToken', async () => {
 
   await client.listDir('/');
   assert.equal('jsToken' in sent, false);
+});
+
+test('listDir: a drag-and-drop captcha is reported as a captcha, not a dead share', async () => {
+  // Live case: the share page loads fine, but /share/list answers 460030
+  // "dragdrop" on every mirror. The app must not call that share deleted.
+  const client = new TeraboxClient({ delay: 0 });
+  client.surl = 'DEMOtoken0001';
+  client.referer = 'https://www.terabox.com/sharing/link?surl=DEMOtoken0001';
+
+  client.request = async () => ({ json: async () => ({ errno: 460030, errmsg: 'dragdrop' }) });
+
+  await assert.rejects(
+    () => client.listDir('/'),
+    (err) => {
+      assert.ok(err instanceof TeraboxError);
+      assert.equal(err.status, 403);
+      assert.match(err.reason, /captcha/i);
+      assert.match(err.detail, /captcha/i);
+      assert.doesNotMatch(err.reason, /deleted|expired/i);
+      return true;
+    },
+  );
+});
+
+test('listDir: an ordinary failure is still an ordinary failure', async () => {
+  const client = new TeraboxClient({ delay: 0 });
+  client.surl = 'DEMOtoken0001';
+  client.referer = 'https://www.terabox.com/sharing/link?surl=DEMOtoken0001';
+  client.request = async () => ({ json: async () => ({ errno: 105, errmsg: 'share not found' }) });
+
+  await assert.rejects(() => client.listDir('/'), (err) => {
+    assert.equal(err.errno, 105);
+    assert.equal(err.status, 404);
+    return true;
+  });
+});
+
+test('isListingCaptcha recognises the captcha refusals only', () => {
+  assert.equal(isListingCaptcha(460030, 'dragdrop'), true);
+  assert.equal(isListingCaptcha(460030, 'need verify'), true);
+  assert.equal(isListingCaptcha(400141, ''), true);
+  assert.equal(isListingCaptcha(105, 'share not found'), false);
+  assert.equal(isListingCaptcha(0, ''), false);
+  assert.equal(isListingCaptcha(112, 'no such share'), false);
 });
 
 test('fetchAll: deleted share maps to 404 / errno 460030', async () => {

@@ -255,6 +255,12 @@ async function connectSession() {
 
 function errorHint(res) {
   const errno = Number(res.error?.errno);
+  const reason = String(res.error?.reason || '');
+  // A captcha-gated listing is not a dead share: say what it really is.
+  if (/captcha|dragdrop/i.test(reason) || /dragdrop/i.test(String(res.error?.message || ''))) {
+    return 'TeraBox is asking for a drag-and-drop captcha before it lists this folder for this server. '
+      + 'The share is fine — open it in a browser to pass the check. Single-file links still work.';
+  }
   if (errno === 460030) return 'This share looks deleted or expired (errno 460030). Check the link, or ask the sender for a fresh one.';
   if (errno === -1 || res.status === 502) return 'Network failure reaching TeraBox mirrors — the share may still exist. Wait a minute and try again.';
   if (errno === -2) return 'TeraBox throttled the request (no share data returned). Wait a minute and retry.';
@@ -389,7 +395,12 @@ async function loadFolder(dir) {
     const r = await api(`/api/folder?url=${encodeURIComponent(url)}&dir=${encodeURIComponent(want)}&quality=${folderQuality}`);
     const data = r.data || {};
     if (!data.success) {
-      if (box) box.innerHTML = `<div class="col-span-full p-10 text-center text-sm text-error">${esc(data.error?.message || 'could not list this folder')}</div>`;
+      if (box) {
+        box.innerHTML = `<div class="col-span-full space-y-2 p-10 text-center">
+          <p class="text-sm text-error">${esc(data.error?.message || 'could not list this folder')}</p>
+          <p class="mx-auto max-w-xl text-xs text-base-content/60">${esc(errorHint(data))}</p>
+        </div>`;
+      }
       return;
     }
     folderListing = data;
