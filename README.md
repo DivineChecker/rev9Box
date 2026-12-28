@@ -69,7 +69,7 @@
 | 📚 | **Library** — every resolve kept as a compact, searchable record |
 | 🧾 | **OpenAPI 3.1** — `/api/openapi.json` plus a built-in API console |
 | 🔑 | **Connect once, full video everywhere** — a server-held TeraBox session (sealed at rest) unlocks the full playlist, 720p/1080p/4K and the real `dlink` for every URL |
-| 🧪 | **81 offline tests**, zero network |
+| 🧪 | **86 offline tests**, zero network |
 | 📦 | **Zero runtime dependencies** — plain Node, `fetch` + `node:crypto` |
 | 🎨 | **DaisyUI + Lexend + Lucide** landing page with live player and API docs |
 | ☁️ | **Deploy anywhere** — local, Docker, Vercel, Netlify, Render, Fly, Railway |
@@ -154,6 +154,13 @@ XXXXXXXXXXXXXX          # bare token, with or without the leading 1
 > v1.1 detects that and walks `/share/list` instead of reporting an empty result. Note
 > that `/share/list` wants the **raw surl** (no leading `1`) — the prefixed form answers
 > `errno 105` on many shares.
+>
+> **Captcha-gated listing:** some egress IPs get `errno 460030 "dragdrop"` from
+> `/share/list` for every folder, signed in or not (reputation-based risk control).
+> rev9Box then falls back to the mobile share page, whose server-rendered state
+> (`window.__INITIAL_STATE__`, `wap/share/filelist?surl=<surl>&path=<dir>`) lists the
+> whole directory inline — no captcha, no pagination. If even that fails, the API
+> reports a captcha, never a deleted share.
 
 ---
 
@@ -166,7 +173,7 @@ No HTML scraping, no guessing. The flow is replayed from the live share bundle
 |---|---|---|
 | metadata | SSR `window.__INITIAL_STATE__.pinia.share.shareInfo` | `/api/shorturlinfo` is **dead** — it answers `460030 "dragdrop"` |
 | jsToken | `fn("<192 hex>")` in the page | needed by `/share/streaming` and `/share/mediameta` |
-| folder list | `GET /share/list?shorturl=1<surl>&dir=/&root=1&page=1&num=100` | single-file shares skip it |
+| folder list | `GET /share/list?shorturl=1<surl>&dir=/&root=1&page=1&num=100` | single-file shares skip it; when `/share/list` is captcha-gated (see below) the wap fallback takes over |
 | video meta | `GET /share/mediameta?uk=&shareid=&fid=&timestamp=&jsToken=` | duration, width, height, real MD5 |
 | stream | `GET /share/streaming?...&sign=<HMAC>` | `sign = HMAC-SHA1(key, "0"+"dubox"+browserid+timestamp)` |
 | direct link | `GET /share/download?shareid=&sign=<ssr>&fid_list=[...]` | returns `dlink` (gated, see below) |
@@ -575,8 +582,8 @@ npm test
 ```
 
 ```text
-ℹ tests 64
-ℹ pass 64
+ℹ tests 86
+ℹ pass 86
 ℹ fail 0
 ```
 
